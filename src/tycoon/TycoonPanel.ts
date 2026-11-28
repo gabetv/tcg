@@ -2,7 +2,7 @@ import gsap from 'gsap';
 import type { Game } from '../game/Game';
 import { cardByNum } from '../game/catalog';
 import { mulberry32 } from '../game/rng';
-import { UPGRADES, cardDisplayIncome, incomePerSecond, sellValue, type FurnitureKind, type GridKind } from '../game/economy';
+import { FLOORS, UPGRADES, WALLS, cardDisplayIncome, incomePerSecond, sellValue, type FurnitureKind, type GridKind } from '../game/economy';
 import type { ShopPanel } from '../hub/ShopPanel';
 import { STARS, el, fmt, fmt1, fmtDuration } from '../hub/dom';
 import { ui } from '../ui';
@@ -204,6 +204,7 @@ export class TycoonPanel {
   attach(scene: TycoonScene) {
     this.scene = scene;
     scene.connect(this.hooks);
+    scene.setTheme(this.eco.shop.wall, this.eco.shop.floor);
     scene.setLayout(this.grid);
   }
 
@@ -485,13 +486,38 @@ export class TycoonPanel {
       rows.push(
         el('div', { class: 'small tb-edit-msg', text: `Boutique ${g.w} × ${g.d} · touche un meuble pour le déplacer` }),
         el('div', { class: 'tb-cats' }, ...chips),
-        el('div', { class: 'tb-row tb-end' }, done),
+        el('div', { class: 'tb-row tb-end' }, el('button', { text: '🎨 Décor (gratuit)', onClick: () => this.openDecor() }), done),
       );
     }
     this.editBox.replaceChildren(...rows);
   }
 
   // ---------- Fiches ----------
+  /** Papier peint et sol, gratuits (les mêmes que la boutique classique). */
+  private openDecor() {
+    const shop = this.eco.shop;
+    const swatch = (label: string, colors: [string, string], on: boolean, pick: () => void) =>
+      el(
+        'button',
+        { class: `swatch${on ? ' on' : ''}`, onClick: pick },
+        el('span', { class: 'chip-color', html: `<i style="background:${colors[0]}"></i><i style="background:${colors[1]}"></i>` }),
+        el('span', { text: label }),
+      );
+    const apply = () => {
+      this.scene?.setTheme(shop.wall, shop.floor);
+      this.changed();
+      this.openDecor();
+    };
+    this.showSheet([
+      el('h3', { text: '🎨 Décor' }),
+      el('p', { class: 'muted', text: 'Gratuit : change autant que tu veux.' }),
+      el('div', { class: 'small', text: 'Papier peint' }),
+      el('div', { class: 'swatches' }, ...WALLS.map((w, i) => swatch(w.label, w.colors, shop.wall === i, () => ((shop.wall = i), apply())))),
+      el('div', { class: 'small', text: 'Sol' }),
+      el('div', { class: 'swatches' }, ...FLOORS.map((f, i) => swatch(f.label, f.colors, shop.floor === i, () => ((shop.floor = i), apply())))),
+    ]);
+  }
+
   private showSheet(rows: (HTMLElement | null)[]) {
     const close = el('button', { class: 'close', text: '✕', onClick: () => (this.sheet.hidden = true) });
     this.sheet.replaceChildren(close, ...rows.filter((r): r is HTMLElement => !!r));

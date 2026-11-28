@@ -76,6 +76,10 @@
 | 2026-11-28 | Affluence toutes les 5–8 min en ligne : ×2 clients pendant 45 s | un pic qui met à l'épreuve la file et les rayons (et donne envie d'embaucher) |
 | 2026-11-28 | Bilan du jour (heure locale, la veille gardée), ventes de l'absence comptées à part | voir en 5 s si la journée a été bonne et ce qui a fâché les clients |
 | 2026-11-28 | Mise en ligne : GitHub Pages par GitHub Actions, chemins relatifs (`base: './'`), boutique de gestion par défaut seulement dans la version en ligne (`VITE_TYCOON_DEFAULT`) | jouable au téléphone par un lien ; la partie locale ne change pas |
+| 2026-11-28 | Rendu final de la boutique de gestion avec le kit partagé (`shopKit`) : gondoles en bois, vitrines verre et or, comptoir marbre + panneaux roses, plantes, enseigne, lambris ; aperçus de pose restés en formes simples | un seul style dans tout le jeu ; l'aperçu doit rester rapide et lisible (vert/rouge) |
+| 2026-11-28 | Matière lisible à 100 px : marbre à veines larges et vernis, reflets en diagonale peints sur le verre, ombres de contact sous les meubles | les critiques voyaient des aplats : à cette taille, seuls les contrastes francs se lisent |
+| 2026-11-28 | Cadrage par défaut : la pièce remplit toute la hauteur libre (zoom auto jusqu'à 2×) ; coins gauche/droit hors champ | le losange isométrique laissait ~64 % de vide une fois la boutique agrandie |
+| 2026-11-28 | Murs et sols au choix (gratuit) dans Aménager › Décor, partagés avec la boutique classique | personnaliser sans payer ; un seul réglage pour les deux boutiques |
 | — | ⚠ Mobile en premier ? | en attente |
 | 2026-11-27 | Générateur : Stable Diffusion (SDXL) via ComfyUI, seeds fixes 11/222/3333/44444 | choix de l'utilisateur ; seeds identiques = comparaison honnête entre directions |
 | 2026-11-27 | L'IA produit seulement les illustrations ; cadres, texte et holo sont rendus par three.js | texte IA illisible ; le holo doit réagir à l'inclinaison |

@@ -5,6 +5,8 @@ import type { Stage } from '../scene/stage';
 import type { GridItem, GridLayout } from '../game/economy';
 import type { Cell } from './grid';
 import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid } from './layout';
+import { craftItem, floorTexture as decorFloor, makeCounter, makeSign, wallpaper } from './decor';
+import { shopKit } from '../scene/shopKit';
 import { ShopSim, type FixtureKind, type SimHooks, type Thought } from './sim';
 
 /** Ce qu'on a touché dans la boutique : un meuble (id) ou une case du sol. */
@@ -120,16 +122,10 @@ const ZOOM_MIN = 0.8;
 const ZOOM_MAX = 2.6;
 const CUSTOMER_SCALE = 1.35;
 
-/** Couleurs des boîtes grises : une teinte par sorte de meuble, pour lire le plan d'un coup d'œil. */
-const FIXTURE_LOOK: Record<FixtureKind, { color: number; h: number }> = {
-  shelf: { color: 0xb9b3c4, h: 1.0 },
-  showcase: { color: 0xd8d4e4, h: 0.9 },
-  counter: { color: 0xe39ab0, h: 0.8 }, // la caisse doit se repérer d'un coup d'œil : seule couleur franche
-  deco: { color: 0x8fcf8a, h: 0.7 },
-};
 
 /** Tenues pastel des clients. */
 const OUTFITS = [0xe8708c, 0x3fb8a0, 0x8a72ef, 0xff9f45, 0x4f9fe0, 0xf2c230, 0x8cc63e, 0xd26cc0];
+const HAIRS = [0x4a3428, 0x7a4b2e, 0xd9a35a, 0x2f2a33, 0xb35a3c, 0xe9d7b0, 0x6a4c8a];
 const SKINS = [0xffe0c9, 0xf6c9a6, 0xd9a27b, 0xa8724f, 0xffd6c2];
 
 interface Body {
@@ -148,37 +144,6 @@ function blobTexture() {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
-}
-
-function floorTexture(w: number, d: number) {
-  const px = 64;
-  const c = document.createElement('canvas');
-  c.width = w * px;
-  c.height = d * px;
-  const ctx = c.getContext('2d')!;
-  for (let z = 0; z < d; z++)
-    for (let x = 0; x < w; x++) {
-      ctx.fillStyle = (x + z) % 2 ? '#e9e4ee' : '#dcd6e3';
-      ctx.fillRect(x * px, z * px, px, px);
-    }
-  ctx.strokeStyle = 'rgba(120,105,140,0.25)';
-  ctx.lineWidth = 2;
-  for (let x = 0; x <= w; x++) {
-    ctx.beginPath();
-    ctx.moveTo(x * px, 0);
-    ctx.lineTo(x * px, d * px);
-    ctx.stroke();
-  }
-  for (let z = 0; z <= d; z++) {
-    ctx.beginPath();
-    ctx.moveTo(0, z * px);
-    ctx.lineTo(w * px, z * px);
-    ctx.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
 }
 
 function gridTexture(w: number, d: number) {
@@ -248,6 +213,10 @@ export class TycoonScene extends THREE.Group {
   private readonly brimGeo = new THREE.BoxGeometry(0.2, 0.025, 0.14);
   private readonly crownGeo = new THREE.CylinderGeometry(0.15, 0.12, 0.16, 5, 1, true);
   private readonly apronGeo = new THREE.BoxGeometry(0.24, 0.26, 0.04);
+  /** Calotte de cheveux (demi-sphère un peu plus large que la tête) et houppe */
+  private readonly hairGeo = new THREE.SphereGeometry(0.19, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  private readonly tuftGeo = new THREE.ConeGeometry(0.05, 0.12, 8);
+  private readonly cheekMat = new THREE.MeshBasicMaterial({ color: 0xff9fb0 });
   private roomSize = '';
   private readonly mats = new Map<number, THREE.MeshStandardMaterial>();
   private tapStart: { x: number; y: number } | null = null;
@@ -325,11 +294,26 @@ export class TycoonScene extends THREE.Group {
     for (const o of this.furn.children) o.visible = o.userData.itemId !== id;
   }
 
+  /** Décor choisi (papier peint, sol) : indices dans WALLS / FLOORS. */
+  private theme = { wall: 0, floor: 0 };
+
+  /** Change le papier peint et le sol (reconstruit la pièce). */
+  setTheme(wall: number, floor: number) {
+    if (wall === this.theme.wall && floor === this.theme.floor && this.roomSize) return;
+    this.theme = { wall, floor };
+    const [w, d] = this.roomSize.split('x').map(Number);
+    if (w && d) {
+      this.buildRoom(w, d);
+      this.pickables = [...this.room.children.filter((o) => o.userData.kind === 'counter'), ...this.furn.children];
+    }
+  }
+
   private buildRoom(w: number, d: number) {
     this.room.clear();
+    const k = shopKit();
     const door = DOOR;
     const mat = (c: number) => this.mat(c);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: floorTexture(w, d), roughness: 0.9 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: decorFloor(w, d, this.theme.floor), roughness: 0.75 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(w / 2, 0, d / 2);
     this.room.add(floor);
@@ -340,50 +324,67 @@ export class TycoonScene extends THREE.Group {
     this.overlay.scale.set(w, d, 1);
     this.overlay.position.set(w / 2, 0.01, d / 2);
 
-    // Murs du fond (x = 0 et z = 0), avec la porte dans le mur de gauche
-    const wallMat = mat(0xcfc8d8);
-    const wallZ = new THREE.Mesh(new THREE.BoxGeometry(w + WALL_T, WALL_H, WALL_T), wallMat);
+    // Murs du fond (x = 0 et z = 0) : papier peint, lambris en bois clair, cimaise dorée ; porte dans le mur de gauche
+    const paperZ = new THREE.MeshStandardMaterial({ map: wallpaper(w, WALL_H, this.theme.wall), roughness: 0.9 });
+    const paperX = new THREE.MeshStandardMaterial({ map: wallpaper(d, WALL_H, this.theme.wall), roughness: 0.9 });
+    const wallZ = new THREE.Mesh(new THREE.BoxGeometry(w + WALL_T, WALL_H, WALL_T), paperZ);
     wallZ.position.set(w / 2 - WALL_T / 2, WALL_H / 2, -WALL_T / 2);
-    const before = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H, door.z), wallMat);
+    const before = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H, door.z), paperX);
     before.position.set(-WALL_T / 2, WALL_H / 2, door.z / 2);
     const afterLen = d - door.z - 1;
-    const after = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H, afterLen), wallMat);
+    const after = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H, afterLen), paperX);
     after.position.set(-WALL_T / 2, WALL_H / 2, door.z + 1 + afterLen / 2);
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H - 1.6, 1), wallMat);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H - 1.6, 1), paperX);
     lintel.position.set(-WALL_T / 2, 1.6 + (WALL_H - 1.6) / 2, door.z + 0.5);
-    // Paillasson et cadre de porte verts : on voit où entrent les clients
-    const mat2 = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.8), mat(0x6fc2a6));
+    this.room.add(wallZ, before, after, lintel);
+    const WAINS = 0.7;
+    const wains = (len: number, x: number, z: number, alongX: boolean) => {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.05, WAINS, alongX ? 0.05 : len), k.woodLight);
+      panel.position.set(x, WAINS / 2, z);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.08, 0.05, alongX ? 0.08 : len), k.woodDeep);
+      rail.position.set(x, WAINS + 0.02, z);
+      const gold = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.02, 0.015, alongX ? 0.02 : len), k.gold);
+      gold.position.set(alongX ? x : x + 0.045, WAINS + 0.055, alongX ? z + 0.045 : z);
+      this.room.add(panel, rail, gold);
+    };
+    wains(w, w / 2, 0.02, true);
+    wains(door.z, 0.02, door.z / 2, false);
+    wains(afterLen, 0.02, door.z + 1 + afterLen / 2, false);
+    // Enseigne au mur du fond
+    const sign = makeSign();
+    sign.scale.setScalar(Math.min(1, (w - 1) / 3.4));
+    sign.position.set(Math.min(w / 2 - 0.6, 3), 1.65, 0.06); // entre les rayons du fond et le comptoir
+    this.room.add(sign);
+    // Paillasson et cadre de porte menthe : on voit où entrent les clients
+    const mint = mat(0x6fc2a6);
+    const mat2 = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.8), mint);
     mat2.rotation.x = -Math.PI / 2;
-    mat2.position.set(0.45, 0.005, door.z + 0.5);
+    mat2.position.set(0.45, 0.006, door.z + 0.5);
     // Sol extérieur derrière la porte (sinon on voit le vide)
     const outside = new THREE.Mesh(new THREE.PlaneGeometry(2, 1.2), mat(0xbfb6c9));
     outside.rotation.x = -Math.PI / 2;
     outside.position.set(-1, -0.01, door.z + 0.5);
     for (const z of [door.z - 0.06, door.z + 1.06]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.7, 0.12), mat(0x6fc2a6));
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.7, 0.12), mint);
       post.position.set(0.02, 0.85, z);
       this.room.add(post);
     }
-    const top = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 1.24), mat(0x6fc2a6));
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 1.24), mint);
     top.position.set(0.02, 1.68, door.z + 0.5);
-    this.room.add(wallZ, before, after, lintel, mat2, outside, top);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), k.gold);
+    knob.position.set(0.12, 1.68, door.z + 0.5);
+    this.room.add(mat2, outside, top, knob);
 
-    // Comptoir (fixe) : la seule couleur franche, avec sa caisse
-    const look = FIXTURE_LOOK.counter;
-    for (const c of COUNTER) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(0.92, look.h, 0.92), mat(look.color));
-      b.position.set(c.x + 0.5, look.h / 2, c.z + 0.5);
-      b.userData.kind = 'counter';
-      this.room.add(b);
-    }
-    const reg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 0.4), mat(0x8a5a9e));
-    reg.position.set(COUNTER[0].x + 0.5, look.h + 0.17, COUNTER[0].z + 0.55);
-    reg.rotation.x = -0.25;
-    this.room.add(reg);
+    // Comptoir (fixe) : bois, marbre, or et caisse rose
+    const counter = makeCounter(COUNTER.length);
+    counter.position.set((COUNTER[0].x + COUNTER[COUNTER.length - 1].x) / 2 + 0.5, 0, COUNTER[0].z + 0.5);
+    counter.userData.kind = 'counter';
+    this.room.add(counter);
   }
 
   /** Un meuble du plan (boîtes simples, une silhouette par sorte). */
   private makeItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { cards?: number[] }, ghost?: THREE.Material): THREE.Group {
+    if (!ghost) return craftItem(it, (n) => this.hooks.cardFace(n), { packs: this.packItems, spinners: this.spinners });
     const g = new THREE.Group();
     const cells = footprint(it);
     const minX = Math.min(...cells.map((c) => c.x));
@@ -554,6 +555,27 @@ export class TycoonScene extends THREE.Group {
       bob.add(eye);
     }
     bob.add(body, head);
+    if (kind === 'client') {
+      // Cheveux : une calotte de couleur, parfois une petite houppe
+      const hair = new THREE.MeshStandardMaterial({ color: HAIRS[Math.floor(((c.look * 13.7) % 1) * HAIRS.length)], roughness: 0.75 });
+      const cap = new THREE.Mesh(this.hairGeo, hair);
+      cap.position.y = 0.655;
+      cap.rotation.x = -0.25;
+      bob.add(cap);
+      if (c.look > 0.55) {
+        const tuft = new THREE.Mesh(this.tuftGeo, hair);
+        tuft.position.set(0.02, 0.84, -0.02);
+        tuft.rotation.z = -0.4;
+        bob.add(tuft);
+      }
+      // Joues roses
+      for (const x of [-0.11, 0.11]) {
+        const cheek = new THREE.Mesh(this.eyeGeo, this.cheekMat);
+        cheek.scale.set(1.4, 0.8, 0.5);
+        cheek.position.set(x, 0.6, 0.15);
+        bob.add(cheek);
+      }
+    }
     if (kind === 'vip') {
       const crown = new THREE.Mesh(this.crownGeo, new THREE.MeshStandardMaterial({ color: 0xffd54a, metalness: 0.8, roughness: 0.25, side: THREE.DoubleSide }));
       crown.position.y = 0.86;
@@ -629,8 +651,10 @@ export class TycoonScene extends THREE.Group {
     // La pièce entière tient dans la largeur ET dans la hauteur libre (écran d'ordinateur en paysage aussi)
     this.fit = Math.min((this.stage.view.w * 0.98) / diag, (0.95 * (bottom - top)) / (ppu * roomH));
     if (!this.userZoomed) {
-      const s = (0.78 * (bottom - top)) / (ppu * roomH);
-      this.zoom = THREE.MathUtils.clamp(s / this.fit, 0.9, 1.6);
+      // Par défaut la pièce remplit toute la hauteur libre (critique H9 : le losange laissait ~64 % de vide) ;
+      // les coins gauche/droit débordent, on glisse pour les voir
+      const s = (1.0 * (bottom - top)) / (ppu * roomH);
+      this.zoom = THREE.MathUtils.clamp(s / this.fit, 0.9, 2.0);
     }
     const s = this.fit * this.zoom;
     this.scale.setScalar(s);

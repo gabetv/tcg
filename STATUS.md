@@ -265,14 +265,31 @@ Planches : `refs/planches/v3-phase3-tour1.jpg`, `-tour2.jpg` ; vérification fin
 
 Planches : `refs/planches/v3-phase4-tour1.jpg`, `v3-phase4-corrige.jpg`. Critiques V3 utilisés : **7 / 10** (il en reste 3 pour la phase 5)
 
-### Mise en ligne (préparée, pas encore envoyée)
+### Mise en ligne ✅ — https://gabetv.github.io/tcg/ (dépôt https://github.com/gabetv/tcg)
 - Dépôt git local (sans `refs/` ni `comfy/`), `README.md`, publication automatique sur GitHub Pages (`.github/workflows/pages.yml` : tests, build, déploiement)
 - En ligne, la boutique de gestion s'ouvre par défaut (`?classic=1` pour l'ancienne) ; chemins relatifs vérifiés en servant le build depuis `/poche-douce/`
-- **En attente** : l'adresse du dépôt GitHub vide créé par l'utilisateur ; identité des commits = adresse anonyme GitHub (`<compte>@users.noreply.github.com`)
+- Chaque envoi sur `main` republie le site (tests compris) ; identité des commits = adresse anonyme GitHub (`gabetv@users.noreply.github.com`) ; Pages activé en « GitHub Actions »
+
+### Phase 5/5 — rendu final ✅ livré, critiques jamais à « oui » (avancement V3 ≈ 95 %)
+- Habillage dans le style du jeu (`src/tycoon/decor.ts` + kit `shopKit`) : gondoles en bois double face garnies de sachets (ils suivent la réserve), vitrines verre et or avec les vraies cartes (reflets en diagonale, dessus vitré), présentoir marbre cannelé d'or, étagère murale à cartes encadrées, plantes en pot, comptoir bois + marbre veiné + panneaux roses + caisse ; ombres douces au sol
+- Pièce : papier peint rayé, lambris en bois clair, cimaise dorée, enseigne « POCHE DOUCE », porte menthe à poignée dorée ; sol parquet en quinconce ou damier à joints ; ombre au pied des murs
+- **Décor au choix** (Aménager › 🎨 Décor, gratuit) : 5 papiers peints × 3 sols, partagés avec la boutique classique
+- Clients : cheveux de 7 couleurs (parfois une houppe), joues roses
+- Cadrage par défaut : la pièce remplit la hauteur libre (zoom auto jusqu'à 2×)
+- 88 tests, types et build OK ; 60 fps dans le panneau (format téléphone), aucune erreur
+
+| Tour | Critique | Défaut | Correction |
+|---|---|---|---|
+| 1 | H8 : **non** | marbre et verre en aplat, pas d'ombres | marbre à veines larges vernis, reflets peints sur le verre, ombres de contact, damier à joints |
+| 2 | H9 : **non** | la pièce ne couvre que ~36 % de la surface jouable | cadrage plein écran en hauteur (zoom auto jusqu'à 2×), ombres rondes sous les petits objets |
+| 3 | H10 : **non** (confirme les ombres) | matériaux et personnages encore « jouet » : veinage du marbre trop discret, bois sans grain visible, clients en capsules, boosters en aplats | **non corrigé** — plus de critique disponible ; à juger sur téléphone |
+
+**Les critiques n'ont jamais dit oui sur le rendu final.** Ce qui reste : formes simples (boîtes arrondies, capsules) qui lisent « jouet » ; une vraie passe d'art passerait par des modèles faits à part (Blender, GLB) pour les clients et les meubles héros.
+Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 utilisés : **10 / 10**
 
 ## Suite
-- **V3 phase 5** : rendu final (habillage des meubles avec `shopKit`, clients, lumière), performances téléphone
-- Murs et sols au choix dans la boutique de gestion (prévu en phase 3, pas encore fait)
+- **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués
+- Performances sur un vrai téléphone (nombre de meubles et de clients au maximum)
 - Mesurer les fps et tester le gyroscope sur un vrai téléphone
 - 2e extension de cartes (le pipeline d'illustration est prêt)
 - 56 illustrations manquantes (pipeline ComfyUI prêt, légendaire à refaire en img2img)

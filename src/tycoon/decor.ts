@@ -1,0 +1,382 @@
+// Habillage de la boutique de gestion (V3 phase 5) : sols, murs, enseigne, comptoir et meubles
+// dans le style « Poche douce » (bois veiné, marbre pastel, or, verre) du kit partagé.
+import * as THREE from 'three';
+import { FLOORS, WALLS, type GridItem } from '../game/economy';
+import { canvasTex, glassBox, rbox, shopKit } from '../scene/shopKit';
+import { footprint } from './layout';
+
+/** Sol : parquet (lames) ou damier, une case = 64 px ; un peu d'ombre le long des murs du fond. */
+export function floorTexture(w: number, d: number, floor: number) {
+  const px = 64;
+  const [a, b] = FLOORS[floor % FLOORS.length].colors;
+  const checker = floor % FLOORS.length === 2;
+  const tex = canvasTex(w * px, d * px, (ctx) => {
+    if (checker) {
+      // Carreaux : joints fins et léger biseau (reflet en haut à gauche, ombre en bas à droite)
+      for (let z = 0; z < d; z++)
+        for (let x = 0; x < w; x++) {
+          ctx.fillStyle = (x + z) % 2 ? a : b;
+          ctx.fillRect(x * px, z * px, px, px);
+          ctx.fillStyle = 'rgba(255,255,255,0.35)';
+          ctx.fillRect(x * px + 2, z * px + 2, px - 4, 3);
+          ctx.fillRect(x * px + 2, z * px + 2, 3, px - 4);
+          ctx.fillStyle = 'rgba(80,60,100,0.16)';
+          ctx.fillRect(x * px + 2, z * px + px - 5, px - 4, 3);
+          ctx.fillRect(x * px + px - 5, z * px + 2, 3, px - 4);
+          ctx.fillStyle = 'rgba(120,100,135,0.45)';
+          ctx.fillRect(x * px, z * px, px, 2);
+          ctx.fillRect(x * px, z * px, 2, px);
+        }
+    } else {
+      // Lames de parquet en quinconce, 2 par case
+      for (let z = 0; z < d * 2; z++) {
+        const off = (z % 3) * 21;
+        for (let x = -1; x < w + 1; x++) {
+          ctx.fillStyle = (x + z) % 2 ? a : b;
+          ctx.fillRect(x * px + off, (z * px) / 2, px, px / 2);
+          ctx.fillStyle = 'rgba(70,40,20,0.22)';
+          ctx.fillRect(x * px + off, (z * px) / 2, 2, px / 2);
+        }
+        ctx.fillStyle = 'rgba(70,40,20,0.18)';
+        ctx.fillRect(0, (z * px) / 2, w * px, 2);
+      }
+    }
+    // Ombre douce au pied des murs du fond (x = 0 et z = 0)
+    const gx = ctx.createLinearGradient(0, 0, px * 1.2, 0);
+    gx.addColorStop(0, 'rgba(60,35,60,0.28)');
+    gx.addColorStop(1, 'rgba(60,35,60,0)');
+    ctx.fillStyle = gx;
+    ctx.fillRect(0, 0, px * 1.2, d * px);
+    const gz = ctx.createLinearGradient(0, 0, 0, px * 1.2);
+    gz.addColorStop(0, 'rgba(60,35,60,0.28)');
+    gz.addColorStop(1, 'rgba(60,35,60,0)');
+    ctx.fillStyle = gz;
+    ctx.fillRect(0, 0, w * px, px * 1.2);
+  });
+  return tex;
+}
+
+/** Papier peint rayé à petits points (répété le long du mur). */
+export function wallpaper(len: number, height: number, wall: number) {
+  const [bg, stripe] = WALLS[wall % WALLS.length].colors;
+  return canvasTex(
+    128,
+    128,
+    (ctx) => {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.fillStyle = stripe;
+      for (let x = 0; x < 128; x += 32) ctx.fillRect(x, 0, 13, 128);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      for (let y = 16; y < 128; y += 32) for (let x = 22; x < 128; x += 32) ctx.fillRect(x, y, 3, 3);
+    },
+    [len / 0.7, height / 0.7],
+  );
+}
+
+// ---------- Matière lisible vue de loin (critique H8) ----------
+let marbleBold: THREE.MeshPhysicalMaterial | null = null;
+/** Marbre du comptoir : veines larges et contrastées (on le voit à ~100 px), vernis brillant. */
+function boldMarble() {
+  if (marbleBold) return marbleBold;
+  const map = canvasTex(512, 256, (ctx) => {
+    const g = ctx.createLinearGradient(0, 0, 512, 256);
+    g.addColorStop(0, '#fffaf8');
+    g.addColorStop(1, '#f3e3ec');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 256);
+    for (let i = 0; i < 9; i++) {
+      const gold = i % 3 === 0;
+      ctx.strokeStyle = gold ? 'rgba(205,160,80,0.75)' : 'rgba(160,120,150,0.55)';
+      ctx.lineWidth = gold ? 3 + Math.random() * 2 : 2 + Math.random() * 4;
+      ctx.beginPath();
+      let x = -20 + Math.random() * 120;
+      let y = Math.random() * 256;
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 7; k++) {
+        x += 60 + Math.random() * 50;
+        y += (Math.random() - 0.5) * 90;
+        ctx.quadraticCurveTo(x - 35, y + (Math.random() - 0.5) * 50, x, y);
+      }
+      ctx.stroke();
+    }
+  });
+  marbleBold = new THREE.MeshPhysicalMaterial({ map, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 });
+  return marbleBold;
+}
+
+let streakTex: THREE.Texture | null = null;
+/** Reflets du verre : deux bandes blanches en diagonale (le verre « vit » même vu de dessus). */
+function glassStreaks() {
+  streakTex ??= canvasTex(256, 256, (ctx) => {
+    ctx.clearRect(0, 0, 256, 256);
+    const band = (x: number, w: number, a: number) => {
+      ctx.save();
+      ctx.translate(x, 0);
+      ctx.rotate(0.6);
+      const g = ctx.createLinearGradient(-w, 0, w, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.5, `rgba(255,255,255,${a})`);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(-w, -200, w * 2, 600);
+      ctx.restore();
+    };
+    band(80, 26, 0.75);
+    band(150, 10, 0.55);
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 250, 250);
+  });
+  return streakTex;
+}
+
+let shadowTex: THREE.Texture | null = null;
+let roundTex: THREE.Texture | null = null;
+/** Ombre douce au sol sous un meuble : rectangle aux bords fondus, ou ronde pour les petits objets (plante, présentoir). */
+export function contactShadow(w: number, d: number, round = false) {
+  shadowTex ??= canvasTex(128, 128, (ctx) => {
+    ctx.filter = 'blur(10px)';
+    ctx.fillStyle = 'rgba(55,30,60,0.38)';
+    ctx.fillRect(22, 22, 84, 84);
+  });
+  roundTex ??= canvasTex(128, 128, (ctx) => {
+    const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+    g.addColorStop(0, 'rgba(55,30,60,0.42)');
+    g.addColorStop(1, 'rgba(55,30,60,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  });
+  const size = round ? 0.15 : 0.5;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w + size, d + size), new THREE.MeshBasicMaterial({ map: round ? roundTex : shadowTex, transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.012;
+  m.renderOrder = 1;
+  return m;
+}
+
+/** Enseigne « POCHE DOUCE » : panneau bois, liseré doré. */
+export function makeSign() {
+  const k = shopKit();
+  const face = new THREE.MeshStandardMaterial({
+    map: canvasTex(600, 120, (ctx) => {
+      ctx.fillStyle = '#7a5a8f';
+      ctx.fillRect(0, 0, 600, 120);
+      ctx.strokeStyle = '#f2c24a';
+      ctx.lineWidth = 7;
+      ctx.strokeRect(9, 9, 582, 102);
+      ctx.fillStyle = '#fff6e8';
+      ctx.font = '700 60px Fredoka, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('POCHE DOUCE', 300, 64);
+    }),
+    roughness: 0.6,
+  });
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(3, 0.6, 0.08), [k.woodDeep, k.woodDeep, k.woodDeep, k.woodDeep, face, k.woodDeep]);
+  return sign;
+}
+
+/** Comptoir : bas en bois foncé à panneaux clairs, plateau de marbre bordé d'or, caisse enregistreuse. */
+export function makeCounter(cells: number) {
+  const k = shopKit();
+  const g = new THREE.Group();
+  const w = cells - 0.06;
+  const base = new THREE.Mesh(rbox(w, 0.74, 0.86, 0.04), k.woodDeep);
+  base.position.y = 0.37;
+  g.add(base);
+  // Panneaux roses : le comptoir reste le repère coloré de la boutique
+  const pink = new THREE.MeshStandardMaterial({ color: 0xe8a2b8, roughness: 0.5 });
+  for (let i = 0; i < cells; i++) {
+    const panel = new THREE.Mesh(rbox(0.74, 0.46, 0.03, 0.02), pink);
+    panel.position.set(i - (cells - 1) / 2, 0.38, 0.44);
+    const rosette = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), k.gold);
+    rosette.position.set(i - (cells - 1) / 2, 0.38, 0.47);
+    g.add(panel, rosette);
+  }
+  const top = new THREE.Mesh(rbox(w + 0.12, 0.07, 0.98, 0.03), boldMarble());
+  top.position.y = 0.77;
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.025, 0.02), k.gold);
+  lip.position.set(0, 0.75, 0.49);
+  g.add(top, lip, contactShadow(w, 0.86));
+  // Caisse enregistreuse : corps rose arrondi, écran, touches
+  const reg = new THREE.Group();
+  const body = new THREE.Mesh(rbox(0.5, 0.26, 0.4, 0.06), new THREE.MeshStandardMaterial({ color: 0xe39ab0, roughness: 0.45 }));
+  body.position.y = 0.13;
+  const screen = new THREE.Mesh(rbox(0.34, 0.16, 0.06, 0.03), new THREE.MeshStandardMaterial({ color: 0x7a5a8f, roughness: 0.4 }));
+  screen.position.set(0, 0.34, -0.1);
+  screen.rotation.x = -0.25;
+  for (let i = 0; i < 6; i++) {
+    const key = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.025, 10), i % 2 ? k.gold : new THREE.MeshStandardMaterial({ color: 0xfff6e8 }));
+    key.position.set(-0.12 + (i % 3) * 0.12, 0.27, 0.04 + Math.floor(i / 3) * 0.1);
+    reg.add(key);
+  }
+  reg.add(body, screen);
+  reg.position.set(-(cells - 1) / 2, 0.81, -0.05);
+  g.add(reg);
+  return g;
+}
+
+/** Sachets de boosters : couleurs foil du paquet « Poche douce ». */
+const PACK_COLORS = [0x8fd6bb, 0xffad96, 0xb9a8ff, 0xffd36b, 0x8fc1ef];
+const packGeo = new THREE.BoxGeometry(0.17, 0.24, 0.035);
+const packMats = PACK_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.35, roughness: 0.3 }));
+
+/** Carte exposée : sa face si on l'a, sinon un carton crème ; cadre doré fin. */
+function cardMesh(tex: THREE.Texture | null, w: number) {
+  const k = shopKit();
+  const g = new THREE.Group();
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 1.4), tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshStandardMaterial({ color: 0xf3eef6 }));
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.03, w * 1.4 + 0.03, 0.012), k.gold);
+  frame.position.z = -0.008;
+  g.add(frame, face);
+  return g;
+}
+
+export interface CraftOut {
+  /** Sachets (pour suivre la réserve) */
+  packs: THREE.Mesh[];
+  /** Ce qui tourne sur lui-même (carte du présentoir) */
+  spinners: THREE.Object3D[];
+}
+
+/** Un meuble habillé, centré sur son emprise (posé sur y = 0). */
+export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { cards?: number[] }, cardFace: (n: number) => THREE.Texture | null, out: CraftOut) {
+  const k = shopKit();
+  const g = new THREE.Group();
+  const cells = footprint(it);
+  const minX = Math.min(...cells.map((c) => c.x));
+  const minZ = Math.min(...cells.map((c) => c.z));
+  const sx = Math.max(...cells.map((c) => c.x)) - minX + 1;
+  const sz = Math.max(...cells.map((c) => c.z)) - minZ + 1;
+  g.position.set(minX + sx / 2, 0, minZ + sz / 2);
+  const along = sx >= sz; // grand côté suivant x
+  const L = Math.max(sx, sz) - 0.1; // longueur utile
+  const D = 0.84; // profondeur
+  // On construit le long de x, puis on tourne si le meuble suit z
+  const body = new THREE.Group();
+  if (!along) body.rotation.y = Math.PI / 2;
+  g.add(body);
+  // Ombre douce au sol : le meuble est posé, pas collé
+  if (it.kind !== 'shelf') g.add(contactShadow(sx - 0.1, sz - 0.1, it.kind === 'plante' || it.kind === 'stand'));
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    body.add(m);
+    return m;
+  };
+  const cards = it.cards ?? [];
+  switch (it.kind) {
+    case 'rayon': {
+      // Gondole double face : socle, montants, dos central, 3 étagères de chaque côté, sachets dessus
+      add(rbox(L, 0.16, D, 0.04), k.woodDeep, 0, 0.08, 0);
+      add(new THREE.BoxGeometry(L - 0.06, 0.9, 0.06), k.woodLight, 0, 0.6, 0);
+      for (const x of [-L / 2 + 0.04, L / 2 - 0.04]) add(rbox(0.07, 1.12, D, 0.02), k.woodDeep, x, 0.56, 0);
+      add(rbox(L, 0.06, D + 0.04, 0.02), k.woodDeep, 0, 1.13, 0);
+      const perShelf = Math.round(L / 0.2);
+      for (const y of [0.42, 0.78]) {
+        for (const side of [-1, 1]) {
+          add(new THREE.BoxGeometry(L - 0.14, 0.035, D / 2 - 0.06), k.woodLight, 0, y, side * (D / 4));
+          for (let i = 0; i < perShelf; i++) {
+            const t = (i + 0.5) / perShelf - 0.5;
+            const p = add(packGeo, packMats[(i + (y > 0.5 ? 2 : 0) + (side > 0 ? 1 : 0) + it.x + it.z) % packMats.length], t * (L - 0.2), y + 0.14, side * (D / 4 + 0.04));
+            p.rotation.x = side * -0.12;
+            out.packs.push(p);
+          }
+        }
+      }
+      break;
+    }
+    case 'cabinet': {
+      add(rbox(L, 0.62, D, 0.04), k.woodDeep, 0, 0.31, 0);
+      for (const side of [-1, 1]) for (const x of [-L / 4, L / 4]) add(rbox(L / 2 - 0.12, 0.36, 0.03, 0.02), k.woodLight, x, 0.32, side * (D / 2));
+      const cage = glassBox(L - 0.04, 0.38, D - 0.04);
+      cage.position.y = 0.62;
+      body.add(cage);
+      // Reflets sur le dessus et la face avant du verre
+      const streak = new THREE.MeshBasicMaterial({ map: glassStreaks(), transparent: true, depthWrite: false, opacity: 0.85 });
+      const topGlass = new THREE.Mesh(new THREE.PlaneGeometry(L - 0.06, D - 0.06), streak);
+      topGlass.rotation.x = -Math.PI / 2;
+      topGlass.position.y = 1.005;
+      topGlass.renderOrder = 6;
+      body.add(topGlass);
+      for (const side of [-1, 1]) {
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(L - 0.06, 0.36), streak);
+        front.position.set(0, 0.81, side * (D / 2 - 0.015));
+        if (side < 0) front.rotation.y = Math.PI;
+        front.renderOrder = 6;
+        body.add(front);
+      }
+      // Dessus vitré (vue de dessus : on voit les cartes), cerclé de bois
+      for (const z of [-D / 2, D / 2]) add(new THREE.BoxGeometry(L + 0.04, 0.05, 0.06), k.woodDeep, 0, 1.02, z);
+      for (const x of [-L / 2, L / 2]) add(new THREE.BoxGeometry(0.06, 0.05, D + 0.04), k.woodDeep, x, 1.02, 0);
+      for (let i = 0; i < 4; i++) {
+        const c = cardMesh(cards[i] ? cardFace(cards[i]) : null, 0.3);
+        c.position.set(((i + 0.5) / 4 - 0.5) * (L - 0.25), 0.8, 0.05);
+        c.rotation.x = -1.15; // presque à plat : lisibles d'en haut
+        body.add(c);
+      }
+      // Petite lampe dans la vitrine : les cartes brillent
+      add(new THREE.BoxGeometry(L - 0.2, 0.02, 0.04), new THREE.MeshBasicMaterial({ color: 0xfff3c4 }), 0, 0.99, -D / 2 + 0.05);
+      break;
+    }
+    case 'stand': {
+      add(rbox(0.62, 0.1, 0.62, 0.03), k.woodDeep, 0, 0.05, 0);
+      add(new THREE.CylinderGeometry(0.17, 0.2, 0.66, 16), k.marble, 0, 0.43, 0);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        add(new THREE.CylinderGeometry(0.008, 0.008, 0.6, 4), k.gold, Math.cos(a) * 0.185, 0.43, Math.sin(a) * 0.185);
+      }
+      add(new THREE.CylinderGeometry(0.28, 0.22, 0.07, 24), k.gold, 0, 0.8, 0);
+      const spin = new THREE.Group();
+      const c = cardMesh(cards[0] ? cardFace(cards[0]) : null, 0.42);
+      c.position.y = 1.18;
+      spin.add(c);
+      body.add(spin);
+      out.spinners.push(spin);
+      break;
+    }
+    case 'shelf': {
+      // Banc bas + planche murale à lèvre dorée et équerres, 3 cartes encadrées au mur
+      const onX0 = it.x === 0;
+      const wall = new THREE.Group();
+      wall.rotation.y = onX0 ? Math.PI / 2 : 0;
+      g.remove(body);
+      g.add(wall);
+      const put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        wall.add(m);
+        return m;
+      };
+      put(rbox(0.9, 0.42, 0.6, 0.04), k.woodDeep, 0, 0.21, -0.12);
+      put(rbox(0.86, 0.04, 0.38, 0.02), k.woodLight, 0, 0.44, -0.12);
+      put(rbox(0.92, 0.06, 0.26, 0.02), k.woodDeep, 0, 1.22, -0.33);
+      put(new THREE.BoxGeometry(0.9, 0.02, 0.02), k.gold, 0, 1.25, -0.2);
+      for (const x of [-0.36, 0.36]) put(new THREE.BoxGeometry(0.04, 0.2, 0.2), k.woodDeep, x, 1.1, -0.38);
+      for (let i = 0; i < 3; i++) {
+        const c = cardMesh(cards[i] ? cardFace(cards[i]) : null, 0.24);
+        c.position.set((i - 1) * 0.29, 1.47, -0.4);
+        wall.add(c);
+      }
+      break;
+    }
+    case 'plante': {
+      const pot = new THREE.MeshStandardMaterial({ color: 0xd98c6a, roughness: 0.8 });
+      add(new THREE.CylinderGeometry(0.22, 0.16, 0.34, 16), pot, 0, 0.17, 0);
+      add(new THREE.TorusGeometry(0.22, 0.03, 8, 20), pot, 0, 0.34, 0).rotation.x = Math.PI / 2;
+      add(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 16), new THREE.MeshStandardMaterial({ color: 0x6b4a3a }), 0, 0.33, 0);
+      const leaf = new THREE.MeshStandardMaterial({ color: 0x5fb36a, roughness: 0.6 });
+      const leafDark = new THREE.MeshStandardMaterial({ color: 0x3f9457, roughness: 0.6 });
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + it.x;
+        const l = add(new THREE.SphereGeometry(0.16, 12, 8), i % 2 ? leaf : leafDark, Math.cos(a) * 0.13, 0.62 + (i % 3) * 0.1, Math.sin(a) * 0.13);
+        l.scale.set(0.7, 1.5, 0.45);
+        l.rotation.set(Math.sin(a) * 0.5, -a, Math.cos(a) * 0.5);
+      }
+      add(new THREE.SphereGeometry(0.15, 12, 8), leaf, 0, 0.88, 0).scale.set(0.8, 1.2, 0.8);
+      break;
+    }
+  }
+  return g;
+}
