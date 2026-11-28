@@ -1,0 +1,281 @@
+# STATUS — v1 : 60 % · v2 (idle, boutique, combat) : 100 % des phases prévues
+
+## Phase 0 — Tests visuels ✅
+- Poche douce (C) verrouillée ; illustrations du tour 2 dans `refs/tour2-C/`
+- Défaut connu, reporté : la légendaire perd la pousse de feuille (à refaire en img2img depuis la commune)
+- Outils ComfyUI dans `comfy/` (ComfyUI est actuellement arrêté)
+
+## Phase 1 — Carte holo ✅
+- Banc d'essai : http://localhost:5173/carte.html (`src/demo.ts`)
+
+## Phase 2 — Boîtes grises de bout en bout ✅
+Jeu : `npm run dev` → http://localhost:5173 (`?seed=N` pour des boosters reproductibles)
+- **Booster gris** : déchirure au geste (glisser le long du haut ; relâché avant 60 %, la bande revient), le paquet tombe, les 5 cartes sortent
+- **Révélation** : touche pour retourner, touche pour passer ; la meilleure en dernier ; tremblement avant une rare+, hitstop + flash + zoom sur épique/légendaire
+- **Récap** : éventail des 5, badges NOUVELLE / ×N, compteur de collection
+- **Classeur gris** : pages 3×3 avec silhouettes numérotées, les cartes volent dans leur pochette (page de la meilleure carte), miniatures avec ×N, navigation ◀ ▶, « Ouvrir un booster » reboucle
+- **Logique** (`src/game/`) : catalogue 60 cartes (30/15/9/4/2), tirage par emplacement, environ 8 % de légendaires par booster, sauvegarde locale
+- **Tests** : 11 tests Vitest (`npx vitest run`). Parcours vérifié dans le navigateur : 2 boosters complets (un à la main, un automatisé via `__game.advance()`), sauvegarde relue après rechargement, aucune erreur console, `npm run build` OK
+- Captures : `refs/captures/phase2-*.jpg`
+
+### Défauts connus (pour la phase 3)
+- Récap trop serré sur téléphone : les cartes et les badges se chevauchent
+- Cartes rangées sur une autre page que celle affichée : elles s'envolent hors champ sans montrer où elles vont
+- 56 cartes sur 60 n'ont pas encore d'illustration (silhouette « ? »)
+- Non mesuré : fps sur un vrai téléphone, gyroscope
+
+## Phase 3 — L'ouverture (héros) — 5 tours sur 5, plafond atteint, verdict « non » (6/10)
+Plan : `PHASE3.md`. Planches : `refs/planches/phase3-tour1..4.png`
+- Booster foil : forme coussin, soudures dentelées, emballage dessiné, matériau physique + reflet arc-en-ciel qui suit l'inclinaison
+- Déchirure en 24 segments, bord blanc, éclats de papier, trait de lumière + halo de la couleur de la meilleure rareté, le paquet frémit au toucher selon la rareté cachée
+- Moment rare : hitstop, rayons qui explosent derrière la carte, gerbe d'étincelles, secousse caméra et fond assombri (légendaire)
+- Dos de carte holographique
+- `?hit=0..4` force la rareté de la 5e carte ; `__game.debugTear(p)` simule la déchirure
+
+| Tour | Défaut corrigé | Résultat au tour suivant |
+|---|---|---|
+| 1 | — | non : lueur invisible pendant la déchirure |
+| 2 | lueur de rareté dès 20-40 % | partiellement : visible mais jaune pâle |
+| 3 | matière du paquet/dos + flash | partiellement : dos OK, paquet encore plat ; flash délave encore |
+| 4 | éclair derrière la carte | **flash réglé** ; note globale **5/10**, verdict **non** |
+| 5 | fond profond mauve-indigo pendant l'ouverture (`deepStage`) | foil 18 % → ~55 %, lueur bien dorée ; **6/10**, verdict **non** |
+
+**Défauts encore ouverts (tour 5)** :
+1. [bloquant] rayons de la légendaire plats, « effet template », sans profondeur
+2. [bloquant] au climax, le centre du fond retombe en taupe gris (dim + halo jaune)
+3. [bloquant] le paquet reste une face frontale sans volume ni ombre portée
+4. [mineur] le halo de l'ouverture noie le logo du paquet
+5. [mineur] « LÉGENDAIRE » et les étoiles trop petits pour se lire en moins d'une seconde
+
+**Les critiques n'ont jamais dit oui.** Planche finale : `refs/planches/phase3-tour5.png`
+
+## Phase 4 — Shaders des 5 raretés — 1 tour, correction non vérifiée
+Banc d'essai : http://localhost:5173/carte.html (touche B : fond profond ; `__card.setTilt(x, y)` fige l'inclinaison)
+- Commune : papier mat + grain, bordure blanche
+- Peu commune : bordure argent brossé, reflet qui court avec l'inclinaison
+- Rare : holo à stries réactives sur base assombrie, bordure lilas métal, parallaxe légère de l'illustration
+- Épique : foil en losanges biseautés, bordure cuivre doré, parallaxe plus forte, paillettes
+- Légendaire : bordure or, holo intense, paillettes, holo sur les zones claires de l'illustration, parallaxe maximale
+- Masque de carte : R = cadre holo, G = illustration, B = métal ; l'illustration est relue depuis sa propre texture pour la parallaxe
+
+| Tour | Résultat |
+|---|---|
+| 1 (agent 9) | **4/10, non** : holo R/É = dégradé pastel qui ne bouge pas ; paliers C→PC et R→É faibles ; losanges invisibles |
+| correction | holo contrasté à stries + teinte qui tourne fort avec l'angle ; losanges plus grands avec arête brillante — **pas encore revue par un critique** (`refs/planches/phase4-avant-apres.png`) |
+
+Défauts encore ouverts : C→PC peu lisible (argent trop discret) ; parallaxe peu perceptible en capture fixe ; paillettes de la légendaire trop fines à taille téléphone.
+
+## Phase 5 — Vrai classeur ✅ (sans critique : dernier agent gardé pour la vérification finale)
+- Couverture en cuir surpiqué, anneaux métalliques, une page à la fois (format téléphone)
+- Pochettes plastique avec reflet qui suit l'inclinaison ; cartes rangées en miniature **avec leur holo** (même shader)
+- Pages qui tournent en 3D sur la reliure : boutons ◀ ▶, flèches du clavier, ou glisser à gauche/droite
+- Rangement page par page, la page de la meilleure carte en dernier ; chaque carte vole au-dessus de sa pochette puis glisse dedans
+- Compteur « Page n · x/9 » ; page complétée = vague de lumière, liseré doré, étincelles
+- Vérifié dans le navigateur : rangement sur 3 pages, glisser pour tourner, aucune erreur console
+- **Non vérifié** : la célébration de page complète (aucun booster de test n'a complété de page)
+
+## V2-1 — Logique pure idle, boutique, combat ✅ (34 tests au vert)
+Rien n'est encore visible dans le jeu : c'est le moteur, branché en V2-2.
+- `src/game/economy.ts` : caisse qui se remplit (pièces/s = 1 + comptoir, × bonus de collection), plafond 4 h (+4 h par coffre), encaisser, achat booster/boîte (9 + 1 premium), 4 améliorations, revente à l'unité et « tous les doublons », relecture de sauvegarde tolérante (horloge qui recule = 0 gain)
+- `src/game/packs.ts` : booster premium = 5e carte épique (75 %) ou légendaire (25 %)
+- `src/game/battle.ts` : stats déterministes par carte (PV/ATQ selon rareté, VIT 1-10), éléments Braise > Feuille > Marée > Braise (×1,5 / ×0,75), doublons +5 % (max +25 %), combat 3v3 auto sur la plus faible cible, journal des coups ; arène de 30 paliers, récompenses
+- `src/game/storage.ts` : sauvegarde v2 (collection + économie) avec **migration automatique de la collection v1**
+- Tests (`src/game/v2.test.ts`) : caisse, plafond, achats refusés sans débit, remises, coûts d'amélioration, ventes, premium garanti (1 000 tirages), combat déterministe et toujours terminé, journal cohérent, légendaires ≥ 95 % de victoires contre communes, palier 1 gagnable avec des communes (≥ 30 %), migration v1 → v2
+
+## V2-2 — Hub en boîtes grises ✅ (boucle complète jouable)
+- **4 onglets** en bas (`src/hub/App.ts`) : 🏪 Boutique (accueil) · ✨ Ouvrir (pastille = boosters en stock) · 📒 Classeur · ⚔️ Arène ; changement d'onglet bloqué pendant une ouverture ou un combat
+- **HUD** : 📒 collection · 🎴 boosters (✦ premium) · 🪙 pièces
+- **Boutique** (`ShopPanel.ts`) : caisse qui monte en direct + barre de remplissage + temps avant plein, **Encaisser** (pièces qui volent jusqu'au compteur), rayon booster/boîte, 4 améliorations, revente des doublons
+- **Ouvrir** : consomme un booster du sac (premium d'abord) ; sac vide → écran « Plus de boosters » + bouton boutique
+- **Arène** (`ArenaPanel.ts`) : adversaires du palier, choix de 3 cartes (ou « Meilleure équipe »), combat rejoué depuis le journal (bonds, dégâts, critiques, efficacité, K.O., vitesse ×2, passer), récompenses
+- **Hors ligne** : au retour, fenêtre « Pendant ton absence (durée), la caisse a gagné X »
+- Sauvegarde v2 toutes les 15 s, en quittant la page, et après chaque action ; ta collection v1 a été migrée (19 cartes)
+- `?save=test` : partie séparée pour les tests ; `?tab=open|binder|arena` : arriver sur un onglet
+- **Vérifié** sur une partie de test, en format téléphone : achat (300 → 200), 4 boosters ouverts, sac vide, revente des doublons (+15), combat gagné au palier 1 (+120, palier 2 débloqué), aucune erreur console ; 34 tests et build OK
+- **Non vérifié** : la fenêtre « pendant ton absence » (il faut fermer le jeu plus d'une minute)
+
+## V2-3 — Boutique en 3D ✅
+`src/scene/ShopScene.ts` (moitié haute de l'écran, le panneau passe dessous)
+- Mur rayé, étagère avec **2 boosters foil** (reflet qui suit l'inclinaison) et la **boîte** à ruban doré, **vitrine** de tes 3 cartes les plus rares (holo)
+- Comptoir + **bocal de caisse** en verre : les pièces d'or 3D s'y empilent au fil des gains (une pièce qui tombe à chaque nouvelle), remplissage en racine carrée pour voir les premières pièces tout de suite
+- **Encaisser** (bouton ou toucher le bocal) : le bocal sautille, se vide, et jusqu'à 36 pièces 3D tournoient en courbe jusqu'au compteur du HUD, qui pulse à chaque arrivée
+- **Toucher un booster ou la boîte** sur l'étagère = l'acheter (petit saut de l'objet) ; « Pas assez de pièces » sinon
+- Shaders de la boutique précompilés au démarrage
+- Vérifié (partie de test, format téléphone) : bocal qui se remplit, encaissement + vol des pièces, achat en touchant un booster, aucune erreur ; un bug trouvé et corrigé (index de pièce non entier pendant le vidage → animation figée)
+- Capture : `refs/captures/v2-3-boutique-encaisser.jpg`
+
+## V2-4/5 — Arène en 3D ✅ (sans critique : dernier agent toujours gardé)
+`src/scene/ArenaScene.ts` — le panneau sert à choisir l'équipe ; « Combattre » bascule sur la scène 3D, fond profond
+- 6 vraies cartes holo (3 adversaires en haut, ton équipe en bas), barres de PV qui virent au jaune puis au rouge
+- Entrée : ton équipe monte, l'adversaire descend face cachée puis se retourne
+- Chaque coup rejoué depuis le journal : la carte se soulève et charge sa cible, impact (recul élastique, éclat de lumière, étincelles **de la couleur de l'élément** de l'attaquant : 🔥 orange, 💧 bleu, 🍃 vert), chiffres de dégâts qui jaillissent, « Super efficace / Peu efficace », critique = gros chiffre doré + secousse caméra
+- K.O. : la carte se retourne face cachée, recule et rapetisse
+- Fin : les gagnants sautillent dans une gerbe dorée ; récompense dans la barre du bas, puis « Continuer »
+- Vitesse ×2 (horloge GSAP accélérée, pauses comprises) et « Passer » (tout le reste du combat appliqué d'un coup)
+- Vérifié (partie de test, format téléphone) : combat complet jusqu'au résultat, impacts, K.O., aucune erreur ; disposition corrigée (cartes qui se touchaient) ; **la fenêtre « Pendant ton absence » est vérifiée** (2 min → +154)
+- Capture : `refs/captures/v2-5-arene-impact.jpg`
+
+## V2-6 — Équilibrage ✅ (41 tests au vert, rapport : `npm run balance` → `refs/equilibrage.txt`)
+- `src/game/sim.ts` : simule des joueurs « assidu » (6 sessions/jour) et « occasionnel » (2/jour) sur 14 jours avec les vraies règles (caisse, achats, améliorations, ouvertures, revente, arène)
+- Mesure de départ : **l'économie d'origine faisait finir la collection le jour 1** (3 000+ boosters) et l'arène bloquait au palier 18 → 6 passes de réglage
+- **Nouveau mécanisme** : tickets d'arène (5 max, +1 toutes les 2 h), affichés dans l'arène
+- Correctif : au sommet de l'arène, il fallait 3 légendaires alors qu'il n'en existe que 2 (risque de plantage) → repli sur la rareté inférieure, testé sur les 30 paliers
+- Résultat (moyenne de 5 parties simulées, cibles figées dans `balance.test.ts`) :
+  - assidu : ~11 boosters le jour 1, ~9/jour ensuite ; 36 cartes à J1, ~58 à J3, complet vers J5-J7 ; arène ~palier 11 à J1, 23 à J7, fin vers J10-J14
+  - occasionnel : ~5 boosters/jour ; 27 cartes à J1, 50 à J7, 59 à J14 ; arène ~22 à J14
+  - aucune session « vide »
+- Ta sauvegarde est convertie automatiquement à la nouvelle échelle des prix (×120)
+- ⚠ **Limite de fond** : avec 60 cartes, la collection se complète en 30-40 boosters quel que soit le prix. Pour une durée de vie plus longue, il faut plus de cartes (2e extension) plutôt que des prix plus durs
+
+## Boutique — pièce 3D complète ✅
+`src/scene/ShopScene.ts` + `src/hub/ShopPanel.ts` — le grand panneau HTML est remplacé par la pièce elle-même
+- **Une vraie pièce** : papier peint rayé, lambris, parquet, enseigne « POCHE DOUCE » suspendue, lampes dont l'ampoule rayonne (bloom)
+- **On la parcourt en glissant** (ou boutons « ◀ Fournisseur · Coffre » / « Vitrine · Rachat ▶ ») ; légère inclinaison selon le téléphone
+- **6 stations qu'on touche**, chacune avec son étiquette 3D (prix, niveau, effet) :
+  - centre : **bocal de caisse** (toucher = encaisser) et **caisse enregistreuse** (amélioration Comptoir, grossit avec le niveau) ; étagère avec **boosters** et **boîte**
+  - gauche : **porte de livraison + caisses du fournisseur** (une caisse de plus par niveau) et **coffre-fort** (grandit avec le niveau)
+  - droite : **vitrine** en verre avec tes 3 meilleures cartes holo (bandeau lumineux plus fort par niveau) et **coin rachat** (balance dorée)
+- Toucher une station ouvre une **fiche** (niveau actuel → suivant, prix, bouton) ; toucher ailleurs la ferme ; les achats se font dans la fiche (plus d'achat par erreur)
+- Barre de caisse compacte en bas : montant, remplissage, revenu, temps avant plein, « Encaisser »
+- Vérifié (partie de test, format téléphone) : les 3 zones, déplacement au glisser, fiche du comptoir, amélioration achetée (−4 000, niveau 1, revenu +0,5/s), étiquettes sans débordement, aucune erreur ; corrigés en route : étiquettes qui se chevauchaient, textes qui débordaient, pièces trop éblouissantes, panneau « RACHAT » caché derrière le mur
+- Captures : `refs/captures/boutique3d-*.jpg`
+
+## Aménagement de la boutique ✅ (46 tests au vert)
+**Gameplay** : exposer ses cartes rapporte des pièces en continu → les cartes rares ont une valeur de plus (boutique, en plus du classeur et de l'arène), et la boutique devient un objectif de décoration.
+- **Meubles** (`FURNITURE` dans `economy.ts`) : étagère murale (3 cartes, ×1, 30 000), présentoir (1 carte qui tourne sous un projecteur, ×2, 45 000), meuble vitré (4 cartes sous verre, ×1,5, 120 000) ; retirer un meuble rembourse 50 %
+- **Revenu d'exposition** par carte : commune 0,01/s · peu commune 0,025 · rare 0,05 · épique 0,12 · légendaire 0,3 (× le meuble) ; une carte n'est exposée qu'à un endroit et reste dans le classeur
+- **9 emplacements** dans deux nouvelles ailes de la pièce (5 au mur, 4 au sol) ; bouton **🛠️ Aménager** → les emplacements libres apparaissent en pointillés, toucher = choisir un meuble ; toucher un meuble = sa fiche (cartes exposées, gain par heure, changer, retirer)
+- **🎨 Décor** (gratuit) : 5 papiers peints (rose, menthe, lavande, pêche, nuit) et 3 sols (chêne, noyer, damier)
+- Cartes exposées en miniature holo (même shader que le classeur) ; sauvegarde de l'aménagement, avec rejet de tout ce qui est incohérent
+- **Équilibrage** : un joueur assidu qui décore passe de 1,5 à 3,2 pièces/s en fin de partie ; toutes les cibles de `balance.test.ts` tiennent
+- Vérifié (partie de test, format téléphone) : mode Aménager, pose d'un présentoir, d'une étagère et d'un meuble vitré, 8 cartes exposées, décor menthe + damier, revenu 0,5 → 1,1/s, aucune erreur
+- Captures : `refs/captures/amenagement-*.jpg`
+
+## Les 60 cartes illustrées ✅
+- `src/game/creatures.json` : 55 nouvelles créatures originales (nom, élément, texte, description pour l'IA) + les 5 d'origine ; c'est la source unique du catalogue et des éléments de combat
+- Génération ComfyUI (SDXL base, style « Poche douce ») : `comfy/make_set1.py` → 110 images (2 variantes par créature) → planches `refs/planches/set1-*.png` → choix `comfy/choix-set1.json` → `comfy/set_sheets.py apply` installe `public/cards/NNN.jpg` (640×823, 3,7 Mo au total)
+- Éléments répartis : 20 braise / 20 marée / 20 feuille (environ) ; épiques et légendaire avec aura et pose dynamique
+- Effet de bord trouvé par les tests : avec les vrais éléments, le palier 1 de l'arène devenait quasi imbattable (6 %) → adversaires à 85 % de force au départ, +2,7 % par palier ; toutes les cibles d'équilibrage tiennent
+
+## Vérification finale à l'aveugle (agent Haiku 10/10) — « presque », 6,5/10
+- Écran le plus réussi : la légendaire révélée (rayons, étincelles)
+- Deux remarques venaient de la planche, pas du jeu : soldes différents (captures prises à des moments différents de la partie de test) et une carte « épique » qui était une rare (erreur de légende dans la consigne)
+- Corrigé : texte plus grand sur téléphone (petits textes 12 → 13,5 px, onglets 13 px) ; numéro de page du classeur mis à jour dès le début du geste ; barres de vie de l'arène plus épaisses
+- **Reste ouvert** : boutique 3D en volumes simples (boîte, comptoir) qui « font CG » à côté des cartes ; pas de PV chiffrés dans l'arène ; défauts connus de l'ouverture (phase 3) et des raretés (phase 4)
+- fps : non mesurable de façon fiable ici (le panneau du navigateur était caché pendant la dernière mesure) — à mesurer sur un vrai téléphone
+
+## Boutique : objets travaillés ✅ (sans critique : les 10 agents Haiku sont utilisés)
+- **Comptoir** : bois à veinures (texture procédurale), coins arrondis, plinthe foncée, plateau en marbre pastel verni bordé d'un liseré doré, 3 panneaux moulurés avec rosace dorée
+- **Boîte** : boîte cadeau (base + couvercle arrondis, papier à pois vernis), ruban satiné doré en relief dans les deux sens, nœud à deux boucles, étiquette « ×10 dont 1 premium ✦ »
+- **Caisse enregistreuse** : formes arrondies, 8 touches rondes (crème et or), manivelle dorée
+- **Étagère** : planche arrondie veinée, équerres galbées
+- Bouton « Aménager » remonté entre les deux boutons de navigation (il masquait l'enseigne)
+- Vérifié (partie de test, format téléphone) : rendu correct, aucune erreur ; 47 tests et build OK
+- Captures : `refs/captures/boutique-objets-avant.jpg` / `-apres.jpg`
+
+## Ailes : objets travaillés ✅ (sans critique : les 10 agents Haiku sont utilisés)
+- Matériaux et formes partagés dans `src/scene/shopKit.ts` (bois clair/foncé veinés, bois de caisse, or, marbre, verre à arêtes dorées, boîtes arrondies)
+- **Fournisseur** : porte peinte arrondie à panneaux, hublot cerclé d'or, poignée, plaque « LIVRAISONS », paillasson « BIENVENUE » ; **caisses à lattes** avec 3 boosters qui dépassent et pochoir « BOOSTERS »
+- **Coffre** : corps et porte arrondis, charnières, rivets, cadran gradué, volant à 3 branches, pieds
+- **Vitrine** : meuble en bois foncé à panneaux clairs, liseré doré, cage de verre aux arêtes dorées, lampe
+- **Coin rachat** : table à plateau de marbre, pieds fuselés à boules dorées, balance dorée à deux plateaux (cartes d'un côté, pièces de l'autre), enseigne « RACHAT » suspendue
+- **Meubles d'aménagement** : étagère (planche + lèvre dorée + équerres galbées), présentoir (socle, colonne de marbre cannelée d'or, anneau et plateau dorés), meuble vitré (bas à panneaux + boutons dorés, cage de verre, couvercle arrondi)
+- Vérifié (partie de test, format téléphone, fournisseur niv. 3) : rendu correct, 60 fps dans le panneau, aucune erreur ; 47 tests, types et build OK
+- Captures : `refs/captures/boutique-ailes-fournisseur.jpg`, `-meubles.jpg`, `-vitrine.jpg`, `-rachat.jpg`
+
+## Arène : PV chiffrés ✅
+- Chaque barre de vie, un peu plus haute (0,22), porte le chiffre « PV / max » en blanc cerné de violet ; le chiffre descend en même temps que la barre à chaque coup (et d'un coup quand on passe le combat)
+- Vérifié (partie de test, format téléphone, combat palier 5) : lisible sur le vert comme sur le fond sombre, aucune erreur ; 47 tests et build OK
+- Capture : `refs/captures/arene-pv-chiffres.jpg`
+
+## Ouverture : 4 défauts du tour 5 corrigés (sans critique : les 10 agents Haiku sont utilisés)
+- **Paquet plat** → bombé presque doublé (0,14 → 0,24), volume peint dans l'emballage (bords et soudures assombris, bosse éclairée en haut à gauche), couleurs un peu plus franches, paquet posé de trois quarts au repos, ombre portée plus sombre et décalée ; éclats du foil moins nombreux (on lisait de la poussière)
+- **Logo délavé** → encre plus foncée, contour blanc épais, ombre portée ; le halo de rareté s'arrête désormais sur la ligne de déchirure et ne couvre plus le logo
+- **Rayons « template »** → nouveau shader à trois couches : cœur blanc chaud, grands rayons de longueurs et de forces inégales séparés par de vrais vides, rayons fins à contre-sens parcourus de traînées qui filent vers l'extérieur
+- **Centre taupe au climax** → l'assombrissement du fond épargne le centre (les bords plongent, le centre garde son violet) ; plus de voile jaune uniforme derrière la carte
+- Vérifié (partie de test, booster légendaire forcé `?hit=4`, format téléphone) : aucune erreur ; 47 tests, types et build OK
+- Planche : `refs/planches/ouverture-avant-apres.jpg` (captures `refs/captures/ouverture-*-avant/apres.jpg`)
+- **Rareté illisible en moins d'une seconde** → bandeau sous la carte révélée : étoiles qui arrivent une à une puis le nom en capitales. Taille et couleur selon la rareté (commune 18-20 px sobre → légendaire 34-36 px, dégradé doré et lueur ; épique cuivre-rose ; rare lilas). Il entre en « pop » au moment du flash pour épique/légendaire et disparaît quand la carte part.
+- Les 5 défauts ouverts du tour 5 sont traités. Captures : `refs/captures/revelation-bandeau-legendaire.jpg`, `-commune.jpg`
+
+## V3 — Boutique de gestion avec clients (plan : `PLAN-V3.md`) — phase 1/5 ✅ · avancement V3 ≈ 15 %
+Prototype en boîtes grises, derrière l'interrupteur `?tycoon=1` (l'ancienne boutique reste celle du jeu tant que ce n'est pas validé)
+- Vue de dessus à 50°, pièce de 8 × 10 cases, murs du fond, porte au cadre vert, 3 étagères, vitrine, comptoir rose avec caisse
+- Clients (capsules colorées, ~0,9 case, dandinement, ombre au sol) : porte → étagère (2,5–4,5 s) → file au comptoir → paie (« 🛍️ +1 ») → sortie ; 25 % repartent sans acheter, 30 % regardent un 2e meuble
+- Glisser = se déplacer (la case attrapée reste sous le doigt), pincer ou molette = zoomer (0,8–2,6)
+- Logique pure et testée : `src/tycoon/grid.ts` (A* 8 directions), `src/tycoon/sim.ts` (6 tests : aucun client coincé sur 15 min, file servie dans l'ordre, jamais dans un meuble) ; rendu `src/tycoon/TycoonScene.ts`
+- 60 fps dans le panneau (format téléphone), aucune erreur ; 53 tests et build OK
+
+| Tour | Critique | Défaut corrigé | Résultat |
+|---|---|---|---|
+| 1 | H1 : **non** | pièce à 50 % de la hauteur, caisse confondue avec les étagères, entrée peu visible, clients petits | élévation 45→50°, zoom 1,15→1,45 (≈ 68 % de la hauteur), comptoir rose + caisse, cadre de porte vert, têtes plus grosses, tenues plus franches |
+| 2 | H2 : **oui** | — | restent mineurs : comptoir touché par le bord droit, moitié basse de la pièce vide, 5–6 clients seulement, porte près du bord gauche, clients minuscules en vue dézoomée |
+
+Planches : `refs/planches/v3-proto-tour1.jpg`, `-tour2.jpg`.
+
+### Phase 2/5 — l'argent vient des ventes ✅ (avancement V3 ≈ 35 %)
+- **Ventes** (`src/tycoon/sales.ts`, pur) : chaque client qui paie apporte ses pièces directement (« +🪙 6,0 » au-dessus de la caisse) ; plus de caisse à encaisser en mode gestion (l'ancien contenu est versé une fois)
+- **Réserve** : ~4 h de ventes (+4 h par niveau de coffre) ; **Réassort** = payer le fournisseur (40 % du prix, −5 % par niveau de fournisseur) ; les sachets sur les étagères suivent la réserve ; rayons vides → clients déçus (📦), bouton Réassort rouge qui pulse
+- **Prix** en 4 crans (−20 %, normal, +25 %, +50 %) ; **réputation** 1–5 ★ = moyenne glissante de la satisfaction ; affluence 0,4 + 0,15 × ★
+- **Bulles de pensée** (≈ 40 px) : 😊 😍 ✨ / pièce + flèche rouge (trop cher), 📦 (rupture), ⏳ (file pleine) ; les plaintes passent aussi en message en haut
+- **Absence** : ventes au rythme attendu jusqu'à épuisement de la réserve, réputation qui glisse (vers 1,8 ★ si les rayons restent vides) ; message « tes clients ont acheté N articles »
+- **Menu ☰** : boosters, boîte, améliorations (textes adaptés : comptoir = articles plus chers, coffre = réserve), revente des doublons
+- 4e étagère devant (la moitié basse n'est plus vide), plus de clients (1 toutes les 2,6 s, 20 max), cadrage recalculé selon la place libre au-dessus du panneau
+- **Bug corrigé** (présent depuis la phase 1) : un client qui décidait de partir disparaissait sur place au lieu de marcher jusqu'à la porte
+- **Équilibrage** (`npm run balance` → `refs/equilibrage.txt`, 14 jours) : assidu −15 % de revenus boutique par rapport à la caisse (collection complète J10 au lieu de J7), occasionnel −4 % ; constantes calées sur 4 h simulées et verrouillées par un test (±10 %)
+- 63 tests (dont 10 sur les ventes, 1 sur la sortie par la porte), types et build OK ; 60 fps dans le panneau, aucune erreur
+
+| Tour | Critique | Défaut | Correction |
+|---|---|---|---|
+| 1 | H3 : **non** | bulles ~20 px et icône « trop cher » (💸) méconnaissable ; réserve vide peu signalée ; montants jaunes peu contrastés ; petits textes | bulles ×1,35 et plus haut, pièce + flèche rouge, bouton Réassort rouge + texte rouge, montants blancs cernés, textes ≥ 13 px |
+| 2 | H4 : **non** | le temps de vente restant (l'info clé) en gris ~11 px ; bouton rouge 3,5:1 ; boutons de prix 28 px | encre à 14 px, rouge plus foncé (#c0392b, ≈ 5,4:1), boutons de prix 40 px — **corrigé et vérifié par capture, pas revu par un critique** (budget de la phase atteint) |
+
+H4 a confirmé que les défauts du tour 1 étaient réglés (bulles ~45 px, alerte de réserve vide nette, étoiles 3,9 → 3,2). Planches : `refs/planches/v3-phase2-tour1.jpg`, `-tour2.jpg` ; panneau final : `refs/captures/v3-p2c-panneau-vide.png`. Critiques V3 utilisés : **4 / 10**
+
+### Phase 3/5 — construction ✅ (avancement V3 ≈ 55 %)
+- **Plan sur la grille** (`src/tycoon/layout.ts`, pur, 13 tests) : comptoir, file et porte fixes ; on pose où l'on veut tant que la caisse et chaque meuble restent accessibles depuis la porte (raison du refus affichée)
+- **Meubles** : rayon (+8 % de clients au-delà de 4 ; les 4 premiers offerts, puis 20 000 × 1,5ⁿ), plante (+3 %, 5 max, 8 000), vitrine (4 cartes ×1,5), présentoir (1 carte ×2, qui tourne), étagère murale (3 cartes, contre un mur du fond) — mêmes prix et revenus que la boutique classique
+- **Bouton 🛠️ Aménager** : quadrillage, catalogue 3 × 2 (nom, effet en vert, prix), aperçu vert/rouge qui suit le doigt, Tourner / Annuler / Poser ; toucher un meuble → Déplacer (gratuit), Tourner, Cartes, Retirer (moitié remboursée, toujours au moins un rayon) ; le meuble posé s'illumine et reste sélectionné
+- **Agrandir** : 8×10 → 8×12 → 10×12 → 10×14 → 12×14 (50 000 × 2,2ⁿ), les rangées gagnées s'illuminent, la vue se recentre
+- **Cartes exposées** : toucher une vitrine/un présentoir/une étagère → fiche case par case (cartes les plus rentables proposées en premier) ; les vraies cartes apparaissent sur les meubles
+- **Reprise automatique** des meubles de la boutique classique (et de leurs cartes) au premier passage ; plan validé au chargement (un meuble devenu impossible est remboursé)
+- Les clients recalculent leur chemin quand le plan change (test : 15 min avec pose, agrandissement et retrait en route, personne ne traverse un meuble ni ne reste coincé)
+- 76 tests, types et build OK ; 60 fps dans le panneau, aucune erreur
+
+| Tour | Critique | Défaut | Correction |
+|---|---|---|---|
+| 1 | H5 : **non** | catalogue sans effet (prix seul) ; Plante et Agrandir coupés au bord ; rien ne signalait le meuble posé ni l'agrandissement | effet en vert sur chaque meuble, catalogue en 3 × 2, cases qui s'illuminent, meuble posé sélectionné |
+| 2 | H6 : **non** (confirme les corrections du tour 1) | pas de bouton Tourner sur un meuble posé ; boutique agrandie qui touche le bord droit ; boutons ~36 px ; bouton désactivé peu contrasté | Tourner sur place, marge autour de la pièce, boutons 44 px, bouton désactivé lisible, montants jamais coupés — **corrigé et vérifié par capture, pas revu par un critique** (budget de la phase atteint) |
+
+Planches : `refs/planches/v3-phase3-tour1.jpg`, `-tour2.jpg` ; vérification finale : `refs/captures/v3-p3c-selection-tourner.jpg`. Critiques V3 utilisés : **6 / 10**
+
+### Phase 4/5 — personnel et événements ✅ (avancement V3 ≈ 75 %)
+- **Personnel** (`src/tycoon/staff.ts`, ☰ › Personnel, payé une fois) : vendeur derrière le comptoir (3 niveaux : encaisse 1,5× / 2× / 2,7× plus vite, 60 000 → 400 000), magasinier qui va de rayon en rayon et refait le réassort sous 25 % — **aussi pendant l'absence** (200 000), agent d'entretien qui ramasse les papiers (80 000) ; casquette et tablier de couleur pour chacun
+- **Papiers** : ~12 % des clients en jettent un en partant (14 au plus) ; −0,6 de satisfaction près d'un meuble (bulle 🗑️) ; on les ramasse d'un toucher ; hors ligne sans agent, la réputation tend 0,3 ★ plus bas
+- **Conseils** : chaque plainte affichée en haut dit quoi faire (Réassort, former un vendeur, ramasser / embaucher un agent)
+- **Collectionneur** (toutes les 4–7 min en ligne, s'il y a un doublon) : tenue dorée, couronne, cercle doré qui pulse, bulle 🃏 ; on le touche → il achète ton doublon le plus rare 6× le rachat + une demi-heure de revenu ; tu en gardes toujours un
+- **Affluence** (toutes les 5–8 min en ligne) : ×2 clients pendant 45 s, compte à rebours en haut
+- **Bilan du jour** (☰ › Bilan) : visiteurs, ventes (dont pendant l'absence), chiffre d'affaires, satisfaction moyenne, plaintes par sorte ; la veille en une ligne
+- Message d'absence : « ton magasinier a commandé N articles »
+- 88 tests (12 nouveaux : personnel, absence avec magasinier, bilan, collectionneur, papiers/ménage, vendeur, collectionneur dans la boutique), types et build OK ; 60 fps dans le panneau, aucune erreur
+
+| Tour | Critique | Défaut | Correction |
+|---|---|---|---|
+| 1 | H7 : **non** | papiers à peine visibles ; file pleine et papiers ne disent pas quoi faire ; collectionneur difficile à repérer (~20 px, doré pâle) | papiers 2× plus gros et colorés, conseil d'action dans chaque plainte, collectionneur 1,3× plus grand avec cercle doré pulsant — **corrigé et vérifié par capture, pas revu par un critique** (1 critique prévu pour cette phase) |
+
+Planches : `refs/planches/v3-phase4-tour1.jpg`, `v3-phase4-corrige.jpg`. Critiques V3 utilisés : **7 / 10** (il en reste 3 pour la phase 5)
+
+### Mise en ligne (préparée, pas encore envoyée)
+- Dépôt git local (sans `refs/` ni `comfy/`), `README.md`, publication automatique sur GitHub Pages (`.github/workflows/pages.yml` : tests, build, déploiement)
+- En ligne, la boutique de gestion s'ouvre par défaut (`?classic=1` pour l'ancienne) ; chemins relatifs vérifiés en servant le build depuis `/poche-douce/`
+- **En attente** : l'adresse du dépôt GitHub vide créé par l'utilisateur ; identité des commits = adresse anonyme GitHub (`<compte>@users.noreply.github.com`)
+
+## Suite
+- **V3 phase 5** : rendu final (habillage des meubles avec `shopKit`, clients, lumière), performances téléphone
+- Murs et sols au choix dans la boutique de gestion (prévu en phase 3, pas encore fait)
+- Mesurer les fps et tester le gyroscope sur un vrai téléphone
+- 2e extension de cartes (le pipeline d'illustration est prêt)
+- 56 illustrations manquantes (pipeline ComfyUI prêt, légendaire à refaire en img2img)
+- Défauts connus de l'ouverture (phase 3) et des raretés (phase 4) dans les sections ci-dessus
+
+Agents Haiku utilisés : 10 / 10

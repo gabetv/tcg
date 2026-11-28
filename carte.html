@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Poche douce — carte holo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=block" rel="stylesheet" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #f6ecef; font-family: Fredoka, sans-serif; touch-action: none; }
+      #app canvas { display: block; }
+      body:not(.ready) #ui { opacity: 0; }
+      #ui { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px 18px; display: flex; flex-direction: column; gap: 8px; align-items: center; transition: opacity .4s; pointer-events: none; }
+      .row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; pointer-events: auto; }
+      button { font: 600 14px Fredoka, sans-serif; color: #4d3c52; background: rgba(255,255,255,.72); border: 0; border-radius: 999px; padding: 7px 13px; cursor: pointer; box-shadow: 0 2px 6px rgba(77,60,82,.12); transition: transform .12s, background .12s; }
+      button:hover { transform: translateY(-1px); }
+      button.on { background: #4d3c52; color: #fff; }
+      .hint { margin: 2px 0 0; font-size: 12px; color: rgba(77,60,82,.6); }
+      #fps { position: fixed; top: 10px; right: 12px; font: 600 12px ui-monospace, monospace; color: rgba(77,60,82,.55); }
+      #flash { position: fixed; inset: 0; background: #fff8e0; opacity: 0; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="flash"></div>
+    <div id="fps"></div>
+    <div id="ui">
+      <div class="row" id="rarities"></div>
+      <div class="row" id="creatures"></div>
+      <p class="hint">Bouge la souris (ou le téléphone) · clic pour retourner · touches 1-5, ← →, espace, B pour le fond</p>
+    </div>
+    <script type="module" src="/src/demo.ts"></script>
+  </body>
+</html>

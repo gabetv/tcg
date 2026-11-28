@@ -1,0 +1,472 @@
+[
+  {
+    "num": 1,
+    "name": "Mochilapin",
+    "element": "feuille",
+    "text": "Il dort dans les bols de riz tièdes. Sa feuille pousse quand il est content."
+  },
+  {
+    "num": 2,
+    "name": "Baleinuage",
+    "element": "maree",
+    "text": "Elle souffle de petits arcs-en-ciel quand il pleut ailleurs."
+  },
+  {
+    "num": 3,
+    "name": "Glandhisson",
+    "element": "feuille",
+    "text": "Ne quitte jamais son chapeau. Même pour dormir."
+  },
+  {
+    "num": 4,
+    "name": "Poussibraise",
+    "element": "braise",
+    "text": "Sa flamme ne brûle pas : elle réchauffe les mains froides."
+  },
+  {
+    "num": 5,
+    "name": "Gouttelin",
+    "element": "maree",
+    "subject": "tiny round water droplet creature with a little curl on top",
+    "text": "Il glisse sur les vitres les jours de pluie, en riant tout bas.",
+    "art": "/cards/005.jpg"
+  },
+  {
+    "num": 6,
+    "name": "Bourgeonnet",
+    "element": "feuille",
+    "subject": "round seed creature with a tiny leafy bud sprouting on its head",
+    "text": "Arrose-le une fois par jour : il te fera un câlin en retour.",
+    "art": "/cards/006.jpg"
+  },
+  {
+    "num": 7,
+    "name": "Charbonnet",
+    "element": "braise",
+    "subject": "round coal pebble creature with warm softly glowing cracks",
+    "text": "Il garde le feu de cheminée allumé toute la nuit, sans bruit.",
+    "art": "/cards/007.jpg"
+  },
+  {
+    "num": 8,
+    "name": "Coquillou",
+    "element": "maree",
+    "subject": "round snail with a pastel swirl shell",
+    "text": "Sa coquille chante la mer quand on la colle à l'oreille.",
+    "art": "/cards/008.jpg"
+  },
+  {
+    "num": 9,
+    "name": "Mousseline",
+    "element": "feuille",
+    "subject": "fluffy round moss ball creature wearing a tiny mushroom hat",
+    "text": "On la trouve sur les pierres tièdes, après les averses.",
+    "art": "/cards/009.jpg"
+  },
+  {
+    "num": 10,
+    "name": "Flammèche",
+    "element": "braise",
+    "subject": "small round fox cub with a tiny candle flame on the tip of its tail",
+    "text": "Sa queue éclaire le chemin des promeneurs perdus.",
+    "art": "/cards/010.jpg"
+  },
+  {
+    "num": 11,
+    "name": "Bulloton",
+    "element": "maree",
+    "subject": "round little fish floating inside a soap bubble",
+    "text": "Il voyage dans sa bulle et ne touche jamais le sol.",
+    "art": "/cards/011.jpg"
+  },
+  {
+    "num": 12,
+    "name": "Trèflinou",
+    "element": "feuille",
+    "subject": "round bunny-like creature with four-leaf clover ears",
+    "text": "Le croiser porte bonheur. L'attraper, encore plus.",
+    "art": "/cards/012.jpg"
+  },
+  {
+    "num": 13,
+    "name": "Briochaud",
+    "element": "braise",
+    "subject": "round golden brioche bread creature with a little wisp of steam",
+    "text": "Il sent bon le goûter du dimanche.",
+    "art": "/cards/013.jpg"
+  },
+  {
+    "num": 14,
+    "name": "Nuageot",
+    "element": "maree",
+    "subject": "small fluffy rain cloud creature with a smile and tiny raindrops",
+    "text": "Il pleure de joie, ce qui arrose les fleurs.",
+    "art": "/cards/014.jpg"
+  },
+  {
+    "num": 15,
+    "name": "Pétalou",
+    "element": "feuille",
+    "subject": "round hamster wearing a flower petal cape",
+    "text": "Il collectionne les pétales tombés pour s'en faire des manteaux.",
+    "art": "/cards/015.jpg"
+  },
+  {
+    "num": 16,
+    "name": "Lanternette",
+    "element": "braise",
+    "subject": "tiny round paper lantern creature glowing warmly from inside",
+    "text": "Elle s'allume toute seule quand quelqu'un a peur du noir.",
+    "art": "/cards/016.jpg"
+  },
+  {
+    "num": 17,
+    "name": "Crevettine",
+    "element": "maree",
+    "subject": "round pastel pink shrimp plush creature",
+    "text": "Elle nage à reculons pour mieux voir d'où elle vient.",
+    "art": "/cards/017.jpg"
+  },
+  {
+    "num": 18,
+    "name": "Glandinette",
+    "element": "feuille",
+    "subject": "baby acorn creature with a tiny leaf on its cap",
+    "text": "La petite sœur de Glandhisson, toujours en retard.",
+    "art": "/cards/018.jpg"
+  },
+  {
+    "num": 19,
+    "name": "Cendrinou",
+    "element": "braise",
+    "subject": "round fluffy grey kitten with little glowing ember spots",
+    "text": "Il fait la sieste dans les cendres encore chaudes.",
+    "art": "/cards/019.jpg"
+  },
+  {
+    "num": 20,
+    "name": "Méduson",
+    "element": "maree",
+    "subject": "small round jellyfish plush with short wavy tentacles",
+    "text": "Il brille dans le noir, comme une veilleuse marine.",
+    "art": "/cards/020.jpg"
+  },
+  {
+    "num": 21,
+    "name": "Fougerin",
+    "element": "feuille",
+    "subject": "round fern sprite with two curly fern frond antennae",
+    "text": "Ses antennes se déroulent quand il entend de la musique.",
+    "art": "/cards/021.jpg"
+  },
+  {
+    "num": 22,
+    "name": "Pimentou",
+    "element": "braise",
+    "subject": "round little chili pepper creature with a cheeky smile",
+    "text": "Tout petit, mais il a du caractère.",
+    "art": "/cards/022.jpg"
+  },
+  {
+    "num": 23,
+    "name": "Perlinou",
+    "element": "maree",
+    "subject": "round oyster creature holding a shiny pearl",
+    "text": "Il prête sa perle à qui a besoin de courage.",
+    "art": "/cards/023.jpg"
+  },
+  {
+    "num": 24,
+    "name": "Cactouille",
+    "element": "feuille",
+    "subject": "round mini cactus creature with soft spikes and a flower crown",
+    "text": "Ses épines sont toutes douces. Promis.",
+    "art": "/cards/024.jpg"
+  },
+  {
+    "num": 25,
+    "name": "Guimauvin",
+    "element": "braise",
+    "subject": "toasted marshmallow creature with golden toasted cheeks",
+    "text": "Il fond de bonheur près des feux de camp.",
+    "art": "/cards/025.jpg"
+  },
+  {
+    "num": 26,
+    "name": "Loutreline",
+    "element": "maree",
+    "subject": "round baby otter holding a little seashell",
+    "text": "Elle garde son coquillage préféré dans sa poche.",
+    "art": "/cards/026.jpg"
+  },
+  {
+    "num": 27,
+    "name": "Champignou",
+    "element": "feuille",
+    "subject": "round mushroom creature with a spotted pastel cap",
+    "text": "Il pousse en une nuit, et repart au matin.",
+    "art": "/cards/027.jpg"
+  },
+  {
+    "num": 28,
+    "name": "Tisonnet",
+    "element": "braise",
+    "subject": "round baby hedgehog with soft glowing ember quills",
+    "text": "Ses piquants brillent comme des braises au crépuscule.",
+    "art": "/cards/028.jpg"
+  },
+  {
+    "num": 29,
+    "name": "Pingoulle",
+    "element": "maree",
+    "subject": "round baby penguin hugging a little ice cube",
+    "text": "Il n'aime pas le froid. Il aime juste les glaçons.",
+    "art": "/cards/029.jpg"
+  },
+  {
+    "num": 30,
+    "name": "Grenouillette",
+    "element": "feuille",
+    "subject": "round little frog sitting on a lily pad",
+    "text": "Elle chante sous les nénuphars les soirs d'été.",
+    "art": "/cards/030.jpg"
+  },
+  {
+    "num": 31,
+    "name": "Volcanours",
+    "element": "braise",
+    "subject": "round bear cub with a tiny smoking volcano on its back",
+    "text": "Quand il éternue, son volcan crache des confettis chauds.",
+    "art": "/cards/031.jpg"
+  },
+  {
+    "num": 32,
+    "name": "Vaguelette",
+    "element": "maree",
+    "subject": "round baby seal riding a tiny curling wave",
+    "text": "Elle surfe sur les vagues que personne d'autre ne voit.",
+    "art": "/cards/032.jpg"
+  },
+  {
+    "num": 33,
+    "name": "Herbiscuit",
+    "element": "feuille",
+    "subject": "round fluffy sheep made of soft grass tufts",
+    "text": "Plus on la tond, plus elle repousse vite.",
+    "art": "/cards/033.jpg"
+  },
+  {
+    "num": 34,
+    "name": "Chandelune",
+    "element": "braise",
+    "subject": "round owl with a small lit candle on its head",
+    "text": "Elle veille sur les bibliothèques endormies.",
+    "art": "/cards/034.jpg"
+  },
+  {
+    "num": 35,
+    "name": "Coraline",
+    "element": "maree",
+    "subject": "round coral creature with soft pastel coral branches",
+    "text": "Des poissons minuscules habitent dans ses branches.",
+    "art": "/cards/035.jpg"
+  },
+  {
+    "num": 36,
+    "name": "Lierrot",
+    "element": "feuille",
+    "subject": "round baby sloth wrapped in soft ivy leaves",
+    "text": "Il met trois jours à dire bonjour, mais il le pense vraiment.",
+    "art": "/cards/036.jpg"
+  },
+  {
+    "num": 37,
+    "name": "Fournichon",
+    "element": "braise",
+    "subject": "round little bread oven creature with a glowing mouth",
+    "text": "Il cuit des petits pains pour toute la boutique.",
+    "art": "/cards/037.jpg"
+  },
+  {
+    "num": 38,
+    "name": "Plouffin",
+    "element": "maree",
+    "subject": "round puffer fish with soft spikes, puffed up and smiling",
+    "text": "Il se gonfle quand on le chatouille.",
+    "art": "/cards/038.jpg"
+  },
+  {
+    "num": 39,
+    "name": "Radisio",
+    "element": "feuille",
+    "subject": "round pink radish creature with leafy green hair",
+    "text": "Il adore qu'on lui coiffe ses feuilles.",
+    "art": "/cards/039.jpg"
+  },
+  {
+    "num": 40,
+    "name": "Étincelou",
+    "element": "braise",
+    "subject": "round squirrel with a sparkling firework sparkler tail",
+    "text": "Sa queue crépite comme un feu d'artifice miniature.",
+    "art": "/cards/040.jpg"
+  },
+  {
+    "num": 41,
+    "name": "Brumelin",
+    "element": "maree",
+    "subject": "round little fog spirit with glowing lantern eyes",
+    "text": "Il apparaît au lever du jour, au-dessus des étangs.",
+    "art": "/cards/041.jpg"
+  },
+  {
+    "num": 42,
+    "name": "Bambouli",
+    "element": "feuille",
+    "subject": "round panda cub peeking out of a bamboo sprout",
+    "text": "Il grandit d'un centimètre à chaque câlin.",
+    "art": "/cards/042.jpg"
+  },
+  {
+    "num": 43,
+    "name": "Grillonce",
+    "element": "braise",
+    "subject": "round cricket with a softly glowing warm belly",
+    "text": "Son chant réchauffe les nuits d'automne.",
+    "art": "/cards/043.jpg"
+  },
+  {
+    "num": 44,
+    "name": "Calmarou",
+    "element": "maree",
+    "subject": "round baby squid with big eyes and curly tentacles",
+    "text": "Il écrit des lettres à l'encre, mais personne ne sait les lire.",
+    "art": "/cards/044.jpg"
+  },
+  {
+    "num": 45,
+    "name": "Tulipon",
+    "element": "feuille",
+    "subject": "round tulip bud creature with petals like a little hat",
+    "text": "Il s'ouvre au soleil et se referme quand on le regarde trop.",
+    "art": "/cards/045.jpg"
+  },
+  {
+    "num": 46,
+    "name": "Phénixou",
+    "element": "braise",
+    "subject": "round baby phoenix with soft flame feathers and a golden crest",
+    "text": "Chaque matin, il renaît un peu plus duveteux.",
+    "art": "/cards/046.jpg"
+  },
+  {
+    "num": 47,
+    "name": "Orquette",
+    "element": "maree",
+    "subject": "round baby orca with little star-shaped spots",
+    "text": "Elle suit les étoiles filantes jusqu'au bout de l'océan.",
+    "art": "/cards/047.jpg"
+  },
+  {
+    "num": 48,
+    "name": "Chênevieux",
+    "element": "feuille",
+    "subject": "tiny wise oak sprite with a mossy beard and acorn lantern",
+    "text": "Il connaît le nom de chaque arbre de la forêt.",
+    "art": "/cards/048.jpg"
+  },
+  {
+    "num": 49,
+    "name": "Lavalapin",
+    "element": "braise",
+    "subject": "round bunny with softly glowing lava-orange ears",
+    "text": "Ses oreilles réchauffent les terriers en hiver.",
+    "art": "/cards/049.jpg"
+  },
+  {
+    "num": 50,
+    "name": "Sirénou",
+    "element": "maree",
+    "subject": "round seahorse wearing a tiny pearl crown",
+    "text": "La plus petite reine des récifs.",
+    "art": "/cards/050.jpg"
+  },
+  {
+    "num": 51,
+    "name": "Floréal",
+    "element": "feuille",
+    "subject": "round baby deer fawn with blooming flower antlers",
+    "text": "Là où elle marche, le printemps arrive en avance.",
+    "art": "/cards/051.jpg"
+  },
+  {
+    "num": 52,
+    "name": "Forgechat",
+    "element": "braise",
+    "subject": "round cat wearing a tiny blacksmith apron with a little glowing hammer",
+    "text": "Il forge des clochettes pour tous les chats du quartier.",
+    "art": "/cards/052.jpg"
+  },
+  {
+    "num": 53,
+    "name": "Aurolotl",
+    "element": "maree",
+    "subject": "round axolotl with shimmering aurora-colored gills",
+    "text": "Ses branchies changent de couleur avec les aurores.",
+    "art": "/cards/053.jpg"
+  },
+  {
+    "num": 54,
+    "name": "Ronceline",
+    "element": "feuille",
+    "subject": "round fox made of soft brambles decorated with berries",
+    "text": "Elle partage ses mûres avec ceux qui ont faim.",
+    "art": "/cards/054.jpg"
+  },
+  {
+    "num": 55,
+    "name": "Brasaurus",
+    "element": "braise",
+    "subject": "majestic baby dragon with glowing ember wings, flying",
+    "text": "Quand il bat des ailes, l'air sent la guimauve grillée.",
+    "art": "/cards/055.jpg"
+  },
+  {
+    "num": 56,
+    "name": "Léviathou",
+    "element": "maree",
+    "subject": "majestic baby sea serpent coiled around shining pearls",
+    "text": "Il garde le trésor des abysses : des perles de toutes les couleurs.",
+    "art": "/cards/056.jpg"
+  },
+  {
+    "num": 57,
+    "name": "Sylvestrion",
+    "element": "feuille",
+    "subject": "majestic forest guardian stag with glowing tree branch antlers",
+    "text": "La forêt entière se tait quand il passe.",
+    "art": "/cards/057.jpg"
+  },
+  {
+    "num": 58,
+    "name": "Solarion",
+    "element": "braise",
+    "subject": "majestic round lion cub with a radiant sun mane",
+    "text": "Il se lève avec le soleil, et le soleil se lève avec lui.",
+    "art": "/cards/058.jpg"
+  },
+  {
+    "num": 59,
+    "name": "Océanara",
+    "element": "maree",
+    "subject": "majestic whale spirit with a crown of sea foam and stars, swimming through the sky",
+    "text": "On dit qu'elle chante les marées du monde entier.",
+    "art": "/cards/059.jpg"
+  },
+  {
+    "num": 60,
+    "name": "Mochilapin couronné",
+    "element": "feuille",
+    "text": "Les nuits de pleine lune, sa couronne fleurit pour tout le jardin."
+  }
+]

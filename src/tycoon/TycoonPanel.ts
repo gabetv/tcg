@@ -1,0 +1,711 @@
+import gsap from 'gsap';
+import type { Game } from '../game/Game';
+import { cardByNum } from '../game/catalog';
+import { mulberry32 } from '../game/rng';
+import { UPGRADES, cardDisplayIncome, incomePerSecond, sellValue, type FurnitureKind, type GridKind } from '../game/economy';
+import type { ShopPanel } from '../hub/ShopPanel';
+import { STARS, el, fmt, fmt1, fmtDuration } from '../hub/dom';
+import { ui } from '../ui';
+import {
+  GRID_DEFS,
+  canPlace,
+  expand,
+  expandCost,
+  findSpot,
+  footprint,
+  hideCardOn,
+  isShownOnGrid,
+  itemCost,
+  layoutOf,
+  migrateClassic,
+  moveItem,
+  placeItem,
+  removeItem,
+  showCardOn,
+  validateGrid,
+} from './layout';
+import {
+  SALES,
+  autoRestock,
+  crowd,
+  noteVisit,
+  restock,
+  restockCost,
+  salesOf,
+  sellOne,
+  setPrice,
+  stockCap,
+  stockSeconds,
+  takeStock,
+  unitCost,
+  unitPrice,
+  type PriceLevel,
+} from './sales';
+import { THOUGHTS, fmtCoins, type TapHit, type TycoonHooks, type TycoonScene } from './TycoonScene';
+import { SIM, type Thought } from './sim';
+import {
+  STAFF,
+  acceptOffer,
+  collectorOffer,
+  hire,
+  hireCost,
+  noteComplaint,
+  noteSale,
+  noteVisitor,
+  paySpeed,
+  staffOf,
+  statsOf,
+  type Offer,
+  type StaffRole,
+} from './staff';
+
+/** Événements en ligne : premier passage puis intervalle (s), au hasard entre les deux bornes. */
+const VIP_EVERY: [number, number] = [240, 420];
+const RUSH_EVERY: [number, number] = [300, 480];
+const RUSH_SECONDS = 45;
+const COMPLAINTS: Thought[] = ['rupture', 'cher', 'file', 'sale'];
+
+const PRICE_HINTS = [
+  'Soldes : les clients adorent, la réputation monte… mais chaque vente rapporte moins.',
+  'Prix normal : l’équilibre.',
+  '+25 % : plus de pièces par vente, mais moins d’acheteurs et la réputation baisse doucement.',
+  '+50 % : beaucoup de clients repartent les mains vides, la réputation chute.',
+];
+
+/** Ordre du catalogue d'aménagement. */
+const CATALOG_KINDS: GridKind[] = ['rayon', 'cabinet', 'stand', 'shelf', 'plante'];
+
+/** Ce qu'on est en train de poser : un meuble neuf (kind) ou un meuble déplacé (id). */
+interface Placing {
+  kind: GridKind;
+  id?: string;
+  x: number;
+  z: number;
+  rot: 0 | 1;
+}
+
+/** Barre du bas de la boutique de gestion : réputation, réserve + réassort, prix, menu, aménagement. */
+export class TycoonPanel {
+  readonly root = el('div', { class: 'tycoon-bar card' });
+  private readonly stars = el('span', { class: 'tb-stars' });
+  private readonly repN = el('span', { class: 'tb-rep-n' });
+  private readonly stockTxt = el('div', { class: 'small muted tb-stock-txt' });
+  private readonly stockPct = el('strong');
+  private readonly fill = el('div', { class: 'bar-fill tb-fill' });
+  private readonly restockBtn = el('button', { class: 'primary tb-restock', onClick: () => this.restock() });
+  private readonly prices: HTMLButtonElement[];
+  private readonly menu = el('div', { class: 'tb-menu card' });
+  /** Fiche du bas (cartes d'un meuble) */
+  private readonly sheet = el('div', { class: 'tb-sheet card' });
+  /** Barre normale (réserve, prix) et barre d'aménagement : l'une ou l'autre */
+  private readonly normal = el('div', { class: 'tb-normal' });
+  private readonly editBox = el('div', { class: 'tb-edit' });
+  private scene: TycoonScene | null = null;
+  private editing = false;
+  private placing: Placing | null = null;
+  private selected: string | null = null;
+  private lastThought = 0;
+  private sayTimer = 0;
+  private readonly rng = mulberry32(Date.now() >>> 0);
+  /** Prochain collectionneur / prochaine affluence (ms, horloge de la page) */
+  private nextVip = performance.now() + 90_000;
+  private nextRush = performance.now() + 150_000;
+  private rushUntil = 0;
+  private rushShown = false;
+  private offer: { id: number; o: Offer } | null = null;
+
+  constructor(
+    private game: Game,
+    private onChange: () => void,
+    private shop: ShopPanel,
+  ) {
+    // Les améliorations parlent de la réserve, plus de la caisse
+    UPGRADES.counter.desc = 'tes articles se vendent plus cher';
+    UPGRADES.vault.desc = '+4 h de réserve (les rayons tiennent plus longtemps)';
+    UPGRADES.supplier.desc = '−5 % sur tes boosters, tes boîtes et le réassort';
+    // Plan de la boutique : reprise des meubles de la boutique classique, puis vérification
+    this.eco.mode = 'tycoon';
+    migrateClassic(this.eco);
+    validateGrid(this.eco);
+
+    this.prices = SALES.priceLabels.map((label, i) =>
+      el('button', { class: 'tb-price', text: i === 0 ? '−20 %' : label, onClick: () => this.price(i as PriceLevel) }),
+    );
+    this.menu.hidden = true;
+    this.sheet.hidden = true;
+    this.editBox.hidden = true;
+    const item = (text: string, pick: Parameters<ShopPanel['touch']>[0]) =>
+      el('button', {
+        class: 'wide',
+        text,
+        onClick: () => {
+          this.menu.hidden = true;
+          this.shop.touch(pick);
+        },
+      });
+    this.menu.append(
+      item('🎴 Acheter des boosters', 'booster'),
+      item('🎁 Boîte de 10 boosters', 'box'),
+      item('⬆️ Comptoir', 'counter'),
+      item('🔒 Coffre (réserve)', 'vault'),
+      item('🚚 Fournisseur', 'supplier'),
+      item('♻️ Revendre mes doublons', 'resale'),
+    );
+    const own = (text: string, f: () => void) =>
+      el('button', {
+        class: 'wide',
+        text,
+        onClick: () => {
+          this.menu.hidden = true;
+          f();
+        },
+      });
+    this.menu.prepend(own('👥 Personnel', () => this.openStaff()), own('📊 Bilan du jour', () => this.openStats()));
+    this.normal.append(
+      el(
+        'div',
+        { class: 'tb-row' },
+        el('div', { class: 'tb-rep' }, this.stars, this.repN),
+        el(
+          'div',
+          { class: 'tb-stock' },
+          el('div', {}, el('span', { text: 'Réserve ' }), this.stockPct),
+          el('div', { class: 'bar' }, this.fill),
+          this.stockTxt,
+        ),
+        this.restockBtn,
+      ),
+      el(
+        'div',
+        { class: 'tb-row' },
+        el('span', { class: 'small muted', text: 'Prix' }),
+        el('div', { class: 'tb-prices' }, ...this.prices),
+        el('button', { class: 'tb-more', text: '🛠️', title: 'Aménager la boutique', onClick: () => this.setEditing(true) }),
+        el('button', { class: 'tb-more', text: '☰', title: 'Achats et améliorations', onClick: () => (this.menu.hidden = !this.menu.hidden) }),
+      ),
+    );
+    this.root.append(this.menu, this.sheet, this.normal, this.editBox);
+    this.tick();
+  }
+
+  private get eco() {
+    return this.game.economy;
+  }
+
+  private get owned() {
+    return this.game.collection.owned;
+  }
+
+  private get grid() {
+    return layoutOf(this.eco);
+  }
+
+  /** La scène de la boutique (posée par App après la construction). */
+  attach(scene: TycoonScene) {
+    this.scene = scene;
+    scene.connect(this.hooks);
+    scene.setLayout(this.grid);
+  }
+
+  /** Ce que la scène et la simulation demandent à la boutique. */
+  readonly hooks: TycoonHooks = {
+    popularity: () => crowd(this.eco) * (performance.now() < this.rushUntil ? 2 : 1),
+    payTime: () => SIM.pay / paySpeed(this.eco),
+    cleaner: () => staffOf(this.eco).cleaner > 0,
+    stocker: () => staffOf(this.eco).stocker > 0,
+    cashierLevel: () => staffOf(this.eco).cashier,
+    vipDue: () => {
+      if (performance.now() < this.nextVip || this.offer) return false;
+      this.nextVip = performance.now() + 1000 * (VIP_EVERY[0] + this.rng() * (VIP_EVERY[1] - VIP_EVERY[0]));
+      return !!collectorOffer(this.game.collection, this.rng);
+    },
+    vipArrived: (id) => {
+      // Il paie 6× le rachat, plus une demi-heure de revenu de la boutique : ça compte à tout moment de la partie
+      const o = collectorOffer(this.game.collection, this.rng, incomePerSecond(this.eco, this.owned) * 1800);
+      if (!o) return this.scene?.sim.dismissVip(id, false);
+      this.offer = { id, o };
+      this.say('🃏 Un collectionneur (couronne dorée) veut te parler : touche-le !', 7000);
+    },
+    cleaned: () => this.say('🧹 Papier ramassé'),
+    price: () => salesOf(this.eco).price,
+    buyMult: () => SALES.buyChance[salesOf(this.eco).price],
+    takeStock: () => takeStock(this.eco),
+    sell: () => {
+      const v = sellOne(this.eco, this.owned);
+      noteSale(this.eco, Date.now(), v);
+      this.onChange();
+      return v;
+    },
+    visit: (sat) => {
+      noteVisit(this.eco, sat);
+      noteVisitor(this.eco, Date.now(), sat);
+    },
+    stockRatio: () => salesOf(this.eco).stock / Math.max(1, stockCap(this.eco)),
+    thought: (kind) => this.thought(kind),
+    tap: (hit) => this.tap(hit),
+    cardFace: (num) => this.game.miniFace(num).face,
+  };
+
+  // ---------- Messages ----------
+  private thought(kind: Thought) {
+    if (COMPLAINTS.includes(kind)) noteComplaint(this.eco, Date.now(), kind);
+    // Les plaintes importantes s'affichent aussi en haut, avec ce qu'il faut faire (au plus une toutes les 6 s)
+    if (kind !== 'rupture' && kind !== 'file' && kind !== 'sale') return;
+    const now = performance.now();
+    if (now - this.lastThought < 6000) return;
+    this.lastThought = now;
+    const st = staffOf(this.eco);
+    const advice =
+      kind === 'rupture'
+        ? 'touche « Réassort » en bas'
+        : kind === 'file'
+          ? st.cashier < 3
+            ? `${st.cashier ? 'forme' : 'embauche'} un vendeur (☰ › Personnel)`
+            : 'trop de monde à la fois'
+          : st.cleaner
+            ? 'l’agent d’entretien arrive'
+            : 'touche les papiers pour les ramasser, ou embauche un agent d’entretien (☰ › Personnel)';
+    this.say(`${THOUGHTS[kind].icon} « ${THOUGHTS[kind].text} » → ${advice}`, 6000);
+  }
+
+  /** Message en haut de l'écran, effacé au bout de 4 s. */
+  private say(text: string, ms = 4000) {
+    ui.hint(text);
+    clearTimeout(this.sayTimer);
+    this.sayTimer = window.setTimeout(() => ui.hint(''), ms);
+  }
+
+  // ---------- Toucher la boutique ----------
+  private tap(hit: TapHit) {
+    if (this.editing) return this.tapEditing(hit);
+    if (hit.customerId !== undefined) return this.openOffer(hit.customerId);
+    if (hit.litter) return this.scene?.cleanLitter(hit.litter);
+    if (hit.kind === 'shelf') gsap.fromTo(this.restockBtn, { scale: 1.12 }, { scale: 1, duration: 0.4, ease: 'back.out(3)' });
+    else if (hit.kind === 'counter') this.shop.touch('counter');
+    else if (hit.itemId && hit.kind === 'showcase') this.openCards(hit.itemId);
+  }
+
+  private tapEditing(hit: TapHit) {
+    if (this.placing) {
+      if (!hit.cell) return;
+      // Le meuble suit le doigt : la case touchée devient son coin
+      this.placing.x = hit.cell.x;
+      this.placing.z = hit.cell.z;
+      this.refreshGhost();
+      return;
+    }
+    const it = hit.itemId ? this.grid.items.find((i) => i.id === hit.itemId) : undefined;
+    this.selected = it ? it.id : null;
+    this.scene?.setSelected(it ?? null);
+    this.renderEdit();
+  }
+
+  // ---------- Réserve et prix ----------
+  private restock() {
+    const n = restock(this.eco, this.owned);
+    if (n < 1) return;
+    gsap.fromTo(this.fill, { filter: 'brightness(1.6)' }, { filter: 'brightness(1)', duration: 0.6 });
+    this.say(`🚚 ${fmt(n)} articles livrés en rayon`);
+    this.changed();
+  }
+
+  private price(p: PriceLevel) {
+    setPrice(this.eco, p);
+    this.say(`${PRICE_HINTS[p]} (🪙 ${fmtCoins(unitPrice(this.eco, this.owned))} l’article)`);
+    this.changed();
+  }
+
+  private changed() {
+    this.onChange();
+    this.game.persist();
+    this.tick();
+  }
+
+  // ---------- Aménager ----------
+  setEditing(on: boolean) {
+    this.editing = on;
+    this.placing = null;
+    this.selected = null;
+    this.menu.hidden = true;
+    this.sheet.hidden = true;
+    this.normal.hidden = on;
+    this.editBox.hidden = !on;
+    this.scene?.setEditing(on);
+    if (on) this.say('🛠️ Choisis un meuble à poser, ou touche un meuble pour le déplacer');
+    this.renderEdit();
+  }
+
+  private startPlacing(p: Placing) {
+    this.placing = p;
+    this.scene?.setSelected(null);
+    this.refreshGhost();
+    this.renderEdit();
+  }
+
+  private placeCheck() {
+    const p = this.placing!;
+    const r = canPlace(this.grid, p, p.id);
+    if (!r.ok) return r;
+    if (!p.id) {
+      const cost = itemCost(this.grid, p.kind);
+      if (!Number.isFinite(cost)) return { ok: false as const, why: 'Tu as déjà le maximum' };
+      if (this.eco.coins < cost) return { ok: false as const, why: 'Pas assez de pièces' };
+    }
+    return r;
+  }
+
+  private refreshGhost() {
+    this.scene?.hideItem(this.placing?.id ?? null);
+    if (!this.placing) return this.scene?.setGhost(null);
+    const r = this.placeCheck();
+    const cards = this.placing.id ? this.grid.items.find((i) => i.id === this.placing!.id)?.cards : undefined;
+    this.scene?.setGhost({ ...this.placing, cards }, r.ok);
+    this.renderEdit();
+  }
+
+  private confirmPlace() {
+    const p = this.placing;
+    if (!p) return;
+    const r = p.id ? moveItem(this.eco, p.id, p.x, p.z, p.rot) : placeItem(this.eco, p.kind, p.x, p.z, p.rot);
+    if (!r.ok) return this.say(`✋ ${r.why}`);
+    this.say(p.id ? '✓ Meuble déplacé' : `✓ ${GRID_DEFS[p.kind].label} posé${p.kind === 'plante' ? 'e' : ''}`);
+    this.placing = null;
+    this.scene?.setLayout(this.grid);
+    // Le meuble posé reste sélectionné (petit panneau) : on le voit s'illuminer, on peut le redéplacer tout de suite
+    const placedId = p.id ?? this.grid.items[this.grid.items.length - 1]?.id;
+    this.selected = placedId ?? null;
+    this.scene?.flashCells(footprint(p), placedId);
+    const placed = this.grid.items.find((i) => i.id === placedId);
+    if (placed) this.scene?.setSelected(placed);
+    this.refreshGhost();
+    this.changed();
+    this.renderEdit();
+  }
+
+  /** Tourne un meuble sur place (s'il a la place) ; sinon on dit pourquoi. */
+  private rotate(id: string) {
+    const it = this.grid.items.find((i) => i.id === id);
+    if (!it) return;
+    const r = moveItem(this.eco, id, it.x, it.z, it.rot ? 0 : 1);
+    if (!r.ok) return this.say(`✋ Pas la place de le tourner ici : ${r.why.toLowerCase()} — déplace-le d'abord`);
+    this.scene?.setLayout(this.grid);
+    this.scene?.flashCells(footprint(it), id);
+    this.scene?.setSelected(it);
+    this.changed();
+  }
+
+  private remove(id: string) {
+    const r = removeItem(this.eco, id);
+    if (!r.ok) return this.say(`✋ ${r.why}`);
+    this.say(`🗑️ Meuble retiré${r.refund ? ` · +🪙 ${fmt(r.refund)}` : ''}`);
+    this.selected = null;
+    this.scene?.setSelected(null);
+    this.scene?.setLayout(this.grid);
+    this.changed();
+    this.renderEdit();
+  }
+
+  private grow() {
+    const before = { w: this.grid.w, d: this.grid.d };
+    if (!expand(this.eco)) return this.say('✋ Pas assez de pièces');
+    const fresh: { x: number; z: number }[] = [];
+    for (let z = 0; z < this.grid.d; z++) for (let x = 0; x < this.grid.w; x++) if (x >= before.w || z >= before.d) fresh.push({ x, z });
+    this.say(`📐 La boutique fait maintenant ${this.grid.w} × ${this.grid.d} cases`);
+    this.scene?.setLayout(this.grid);
+    this.scene?.flashCells(fresh);
+    this.changed();
+    this.renderEdit();
+  }
+
+  private renderEdit() {
+    if (!this.editing) return;
+    const g = this.grid;
+    const done = el('button', { class: 'primary', text: '✓ Terminer', onClick: () => this.setEditing(false) });
+    const rows: HTMLElement[] = [];
+    if (this.placing) {
+      const p = this.placing;
+      const r = this.placeCheck();
+      const cost = p.id ? 0 : itemCost(g, p.kind);
+      rows.push(
+        el('div', { class: `small tb-edit-msg ${r.ok ? 'ok' : 'ko'}`, text: r.ok ? `Touche une case pour le placer · ${GRID_DEFS[p.kind].desc}` : `✋ ${r.why} — touche une autre case` }),
+        el(
+          'div',
+          { class: 'tb-row' },
+          el('button', { text: '✕ Annuler', onClick: () => ((this.placing = null), this.refreshGhost(), this.renderEdit()) }),
+          GRID_DEFS[p.kind].len === 2 ? el('button', { text: '⟳ Tourner', onClick: () => ((p.rot = p.rot ? 0 : 1), this.refreshGhost()) }) : null,
+          el('button', { class: 'primary tb-grow', text: p.id ? '✓ Ici' : `✓ Poser${cost ? ` · 🪙 ${fmt(cost)}` : ' (offert)'}`, disabled: !r.ok, onClick: () => this.confirmPlace() }),
+        ),
+      );
+    } else if (this.selected) {
+      const it = g.items.find((i) => i.id === this.selected)!;
+      const def = GRID_DEFS[it.kind];
+      rows.push(
+        el('div', { class: 'small tb-edit-msg', text: `${def.icon} ${def.label} · ${def.desc}` }),
+        el(
+          'div',
+          { class: 'tb-row tb-wrap' },
+          el('button', { text: '✥ Déplacer', onClick: () => this.startPlacing({ kind: it.kind, id: it.id, x: it.x, z: it.z, rot: it.rot }) }),
+          def.len === 2 ? el('button', { text: '⟳ Tourner', onClick: () => this.rotate(it.id) }) : null,
+          def.slots ? el('button', { text: '🃏 Cartes', onClick: () => this.openCards(it.id) }) : null,
+          el('button', { text: `🗑️ Retirer${it.paid ? ` · +🪙 ${fmt(Math.round(it.paid / 2))}` : ''}`, onClick: () => this.remove(it.id) }),
+          done,
+        ),
+      );
+    } else {
+      const chips = CATALOG_KINDS.map((k) => {
+        const cost = itemCost(g, k);
+        const def = GRID_DEFS[k];
+        return el(
+          'button',
+          {
+            class: 'tb-cat',
+            disabled: !Number.isFinite(cost),
+            onClick: () => {
+              const spot = findSpot(g, k, { x: Math.floor(g.w / 2) - 1, z: Math.floor(g.d / 2) }) ?? { x: Math.floor(g.w / 2), z: Math.floor(g.d / 2), rot: 0 as const };
+              this.startPlacing({ kind: k, ...spot });
+            },
+          },
+          el('span', { class: 'tb-cat-ico', text: def.icon }),
+          el('span', { class: 'tb-cat-name', text: def.label }),
+          el('span', { class: 'tb-cat-fx', text: def.short }),
+          el('span', { class: 'tb-cat-cost', text: !Number.isFinite(cost) ? 'max' : cost ? `🪙 ${fmt(cost)}` : 'offert' }),
+        );
+      });
+      const ec = expandCost(g);
+      chips.push(
+        el(
+          'button',
+          { class: 'tb-cat', disabled: !Number.isFinite(ec), onClick: () => this.grow() },
+          el('span', { class: 'tb-cat-ico', text: '📐' }),
+          el('span', { class: 'tb-cat-name', text: 'Agrandir' }),
+          el('span', { class: 'tb-cat-fx', text: Number.isFinite(ec) ? '+2 rangées' : 'taille max' }),
+          el('span', { class: 'tb-cat-cost', text: Number.isFinite(ec) ? `🪙 ${fmt(ec)}` : 'max' }),
+        ),
+      );
+      rows.push(
+        el('div', { class: 'small tb-edit-msg', text: `Boutique ${g.w} × ${g.d} · touche un meuble pour le déplacer` }),
+        el('div', { class: 'tb-cats' }, ...chips),
+        el('div', { class: 'tb-row tb-end' }, done),
+      );
+    }
+    this.editBox.replaceChildren(...rows);
+  }
+
+  // ---------- Fiches ----------
+  private showSheet(rows: (HTMLElement | null)[]) {
+    const close = el('button', { class: 'close', text: '✕', onClick: () => (this.sheet.hidden = true) });
+    this.sheet.replaceChildren(close, ...rows.filter((r): r is HTMLElement => !!r));
+    if (this.sheet.hidden) {
+      this.sheet.hidden = false;
+      gsap.fromTo(this.sheet, { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.22, ease: 'back.out(2)' });
+    }
+  }
+
+  private openStaff() {
+    const st = staffOf(this.eco);
+    const rows = (Object.keys(STAFF) as StaffRole[]).map((role) => {
+      const def = STAFF[role];
+      const lvl = st[role];
+      const cost = hireCost(this.eco, role);
+      const now = lvl ? def.levels[lvl - 1] : 'personne pour l’instant';
+      const next = def.levels[lvl];
+      return el(
+        'div',
+        { class: 'row' },
+        el(
+          'div',
+          {},
+          el('strong', { text: `${def.icon} ${def.label}${def.levels.length > 1 && lvl ? ` · niv. ${lvl}` : ''}` }),
+          el('div', { class: 'small muted', text: lvl ? `✓ ${now}` : now }),
+          next ? el('div', { class: 'small', text: `${lvl ? 'Ensuite' : 'Embauché'} : ${next}` }) : null,
+        ),
+        Number.isFinite(cost)
+          ? el('button', {
+              class: 'primary tb-hire',
+              text: `${lvl ? 'Former' : 'Embaucher'}
+🪙 ${fmt(cost)}`,
+              disabled: this.eco.coins < cost,
+              onClick: () => {
+                if (!hire(this.eco, role)) return;
+                this.say(`${def.icon} ${def.label} ${lvl ? 'formé' : 'embauché'} !`);
+                this.changed();
+                this.openStaff();
+              },
+            })
+          : el('span', { class: 'small muted', text: 'au maximum' }),
+      );
+    });
+    this.showSheet([el('h3', { text: '👥 Personnel' }), el('p', { class: 'muted', text: 'Une fois embauché, il travaille pour toujours (pas de salaire).' }), ...rows]);
+  }
+
+  private openStats() {
+    const t = statsOf(this.eco, Date.now());
+    const y = this.eco.stats?.yesterday ?? null;
+    const avg = t.visitors ? t.satSum / t.visitors : 0;
+    const line = (label: string, value: string) => el('div', { class: 'row' }, el('span', { text: label }), el('strong', { text: value }));
+    const comp = COMPLAINTS.filter((k) => t.complaints[k]).map((k) => `${THOUGHTS[k].icon} ${t.complaints[k]}`);
+    this.showSheet([
+      el('h3', { text: '📊 Bilan du jour' }),
+      line('Visiteurs', fmt(t.visitors)),
+      line('Ventes', `${fmt(t.buyers)}${t.away ? ` (dont ${fmt(t.away)} pendant ton absence)` : ''}`),
+      line('Chiffre d’affaires', `🪙 ${fmt(t.revenue)}`),
+      line('Satisfaction', t.visitors ? `${'★'.repeat(Math.round(avg))}${'☆'.repeat(5 - Math.round(avg))} ${fmt1(avg)}` : '—'),
+      line('Plaintes', comp.length ? comp.join('  ') : 'aucune 🎉'),
+      y ? el('p', { class: 'small muted', text: `Hier : ${fmt(y.visitors)} visiteurs, ${fmt(y.buyers)} ventes, 🪙 ${fmt(y.revenue)}` }) : null,
+    ]);
+  }
+
+  private openOffer(id: number) {
+    if (!this.offer || this.offer.id !== id) return;
+    const { o } = this.offer;
+    const c = cardByNum(o.num);
+    const close = () => {
+      this.offer = null;
+      this.sheet.hidden = true;
+    };
+    this.showSheet([
+      el('h3', { text: '🃏 Le collectionneur' }),
+      el('p', { text: `« J’achète ton doublon de ${c.name} pour 🪙 ${fmt(o.price)} ! » Bien plus que le rachat (🪙 ${fmt(sellValue(o.num))}).` }),
+      el('div', { class: 'small muted', text: `${STARS(c.rarity)} · tu en as ${this.game.collection.count(o.num)} · tu en gardes au moins un` }),
+      el(
+        'div',
+        { class: 'tb-row' },
+        el('button', {
+          text: 'Refuser',
+          onClick: () => {
+            this.scene?.sim.dismissVip(id, false);
+            close();
+          },
+        }),
+        el('button', {
+          class: 'primary',
+          text: `Vendre · +🪙 ${fmt(o.price)}`,
+          onClick: () => {
+            if (acceptOffer(this.eco, this.game.collection, o)) {
+              noteSale(this.eco, Date.now(), o.price);
+              this.say(`🃏 Vendu ! +🪙 ${fmt(o.price)}`);
+              this.scene?.sim.dismissVip(id, true);
+              this.changed();
+            }
+            close();
+          },
+        }),
+      ),
+    ]);
+  }
+
+  // ---------- Cartes exposées ----------
+  private openCards(id: string, pickSlot: number | null = null) {
+    const it = this.grid.items.find((i) => i.id === id);
+    if (!it || !GRID_DEFS[it.kind].slots) return;
+    const kind = it.kind as FurnitureKind;
+    const def = GRID_DEFS[it.kind];
+    const close = el('button', { class: 'close', text: '✕', onClick: () => (this.sheet.hidden = true) });
+    const rows: (HTMLElement | null)[] = [close, el('h3', { text: `${def.icon} ${def.label}` }), el('p', { class: 'muted', text: 'Chaque carte exposée rapporte en continu et rend tes articles plus chers. Elle reste dans ton classeur.' })];
+    if (pickSlot === null) {
+      for (let k = 0; k < def.slots; k++) {
+        const n = it.cards[k] ?? 0;
+        const c = n ? cardByNum(n) : null;
+        rows.push(
+          el(
+            'div',
+            { class: 'row' },
+            c
+              ? el('div', {}, el('strong', { text: c.name }), el('div', { class: 'small muted', text: `${STARS(c.rarity)} · +${fmt(cardDisplayIncome(n, kind) * 3600)}/h` }))
+              : el('span', { class: 'muted', text: `Case ${k + 1} : vide` }),
+            el('button', {
+              class: c ? '' : 'primary',
+              text: c ? 'Retirer' : 'Choisir',
+              onClick: () => {
+                if (c) {
+                  hideCardOn(this.eco, id, k);
+                  this.scene?.setLayout(this.grid);
+                  this.changed();
+                  this.openCards(id);
+                } else this.openCards(id, k);
+              },
+            }),
+          ),
+        );
+      }
+    } else {
+      const choices = this.game.collection
+        .nums()
+        .filter((n) => !isShownOnGrid(this.eco, n))
+        .sort((a, b) => cardDisplayIncome(b, kind) - cardDisplayIncome(a, kind))
+        .slice(0, 12);
+      rows.push(
+        choices.length
+          ? el(
+              'div',
+              { class: 'picks' },
+              ...choices.map((n) => {
+                const c = cardByNum(n);
+                return el(
+                  'button',
+                  {
+                    class: `pick r${c.rarity}`,
+                    onClick: () => {
+                      showCardOn(this.eco, this.game.collection, id, pickSlot, n);
+                      this.scene?.setLayout(this.grid);
+                      this.changed();
+                      this.openCards(id);
+                    },
+                  },
+                  el('strong', { text: c.name }),
+                  el('div', { class: 'small', text: `${STARS(c.rarity)} · +${fmt(cardDisplayIncome(n, kind) * 3600)}/h` }),
+                );
+              }),
+            )
+          : el('p', { class: 'muted', text: 'Toutes tes cartes sont déjà exposées. Ouvre des boosters !' }),
+        el('button', { class: 'wide', text: '← Retour', onClick: () => this.openCards(id) }),
+      );
+    }
+    this.sheet.replaceChildren(...rows.filter((r): r is HTMLElement => !!r));
+    if (this.sheet.hidden) {
+      this.sheet.hidden = false;
+      gsap.fromTo(this.sheet, { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.22, ease: 'back.out(2)' });
+    }
+  }
+
+  // ---------- Mise à jour ----------
+  /** Mise à jour légère (4 fois par seconde). */
+  tick() {
+    // Le magasinier commande quand la réserve passe sous 25 %
+    if (autoRestock(this.eco, this.owned) > 0) {
+      this.say('📦 Le magasinier a refait le réassort');
+      this.onChange();
+    }
+    // Affluence : de temps en temps, deux fois plus de clients pendant 45 s
+    const now = performance.now();
+    if (now > this.nextRush && !this.editing) {
+      this.nextRush = now + 1000 * (RUSH_EVERY[0] + this.rng() * (RUSH_EVERY[1] - RUSH_EVERY[0]));
+      this.rushUntil = now + RUSH_SECONDS * 1000;
+    }
+    if (now < this.rushUntil) {
+      ui.hint(`🎉 Affluence ! Deux fois plus de clients · ${Math.ceil((this.rushUntil - now) / 1000)} s`);
+      this.rushShown = true;
+    } else if (this.rushShown) {
+      this.rushShown = false;
+      ui.hint('');
+    }
+    const ss = salesOf(this.eco);
+    const r = Math.round(ss.rep);
+    this.stars.textContent = '★'.repeat(r) + '☆'.repeat(5 - r);
+    this.repN.textContent = fmt1(ss.rep);
+    const cap = Math.max(1, stockCap(this.eco));
+    const ratio = ss.stock / cap;
+    this.stockPct.textContent = `${Math.round(ratio * 100)} %`;
+    this.fill.style.width = `${Math.min(100, ratio * 100)}%`;
+    this.fill.classList.toggle('low', ratio < 0.25);
+    this.stockTxt.textContent = ss.stock < 1 ? 'rayons vides !' : `${fmtDuration(stockSeconds(this.eco))} de ventes`;
+    this.stockTxt.classList.toggle('empty', ss.stock < 1);
+    const cost = restockCost(this.eco, this.owned);
+    const full = ss.stock >= cap - 0.5;
+    this.restockBtn.textContent = full ? 'Plein ✓' : `Réassort 🪙 ${fmt(cost)}`;
+    this.restockBtn.disabled = full || this.eco.coins < unitCost(this.eco, this.owned);
+    this.restockBtn.classList.toggle('urgent', !full && ratio < 0.25);
+    this.prices.forEach((b, i) => b.classList.toggle('on', i === ss.price));
+  }
+}
+

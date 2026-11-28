@@ -1,0 +1,896 @@
+import * as THREE from 'three';
+import gsap from 'gsap';
+import { mulberry32 } from '../game/rng';
+import type { Stage } from '../scene/stage';
+import type { GridItem, GridLayout } from '../game/economy';
+import type { Cell } from './grid';
+import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid } from './layout';
+import { ShopSim, type FixtureKind, type SimHooks, type Thought } from './sim';
+
+/** Ce qu'on a touché dans la boutique : un meuble (id) ou une case du sol. */
+export interface TapHit {
+  cell: Cell | null;
+  itemId: string | null;
+  kind: FixtureKind | null;
+  /** Un client touché (le collectionneur) */
+  customerId?: number;
+  /** Un papier touché (ramassé) */
+  litter?: Cell;
+}
+
+/** Ce que la scène demande à la boutique (économie, interface). */
+export interface TycoonHooks extends SimHooks {
+  /** Un client paie : renvoie le montant encaissé. */
+  sell(): number;
+  /** Un client sort avec sa satisfaction (1–5). */
+  visit(sat: number): void;
+  /** Remplissage de la réserve (0–1) : les rayons se vident avec elle. */
+  stockRatio(): number;
+  /** Un client pense quelque chose (pour le fil de l'interface). */
+  thought(kind: Thought): void;
+  /** Toucher un meuble ou le sol. */
+  tap(hit: TapHit): void;
+  /** Face d'une carte exposée (texture), ou null. */
+  cardFace(num: number): THREE.Texture | null;
+  /** Niveau du vendeur (0 = personne derrière le comptoir) */
+  cashierLevel?(): number;
+  /** Le collectionneur attend qu'on le touche */
+  vipArrived?(id: number): void;
+  /** Un papier vient d'être ramassé (à la main ou par l'agent d'entretien) */
+  cleaned?(byHand: boolean): void;
+}
+
+/** Bulles de pensée : une icône, lisible en moins d'une seconde. */
+export const THOUGHTS: Record<Thought, { icon: string; text: string; ring: string }> = {
+  rupture: { icon: '📦', text: 'Plus rien en rayon !', ring: '#e2574c' },
+  cher: { icon: '🪙', text: 'C’est trop cher…', ring: '#e2574c' },
+  file: { icon: '⏳', text: 'Trop d’attente à la caisse', ring: '#e2574c' },
+  content: { icon: '😊', text: 'Super boutique !', ring: '#4fb37b' },
+  bonplan: { icon: '😍', text: 'Quelle bonne affaire !', ring: '#4fb37b' },
+  vitrine: { icon: '✨', text: 'Cette vitrine est superbe', ring: '#7d6bd6' },
+  sale: { icon: '🗑️', text: 'C’est sale par terre…', ring: '#e2574c' },
+  collection: { icon: '🃏', text: 'Un collectionneur veut te parler !', ring: '#e6a700' },
+};
+
+function bubbleTexture(t: Thought) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = THOUGHTS[t].ring;
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(64, 56, 46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Petite queue vers la tête
+  ctx.beginPath();
+  ctx.arc(52, 112, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.font = '64px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(THOUGHTS[t].icon, 64, 60);
+  if (t === 'cher') {
+    // Flèche rouge qui monte : « le prix est trop haut »
+    ctx.fillStyle = '#e2574c';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(98, 14);
+    ctx.lineTo(118, 40);
+    ctx.lineTo(106, 40);
+    ctx.lineTo(106, 60);
+    ctx.lineTo(90, 60);
+    ctx.lineTo(90, 40);
+    ctx.lineTo(78, 40);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Couleurs des sachets en rayon. */
+const PACK_COLORS = [0x8fd6bb, 0xffad96, 0xb9a8ff, 0xffd36b, 0x8fc1ef];
+
+const NEUTRAL_HOOKS: TycoonHooks = {
+  popularity: () => 1,
+  price: () => 1,
+  buyMult: () => 1,
+  takeStock: () => true,
+  sell: () => 0,
+  visit: () => {},
+  stockRatio: () => 1,
+  thought: () => {},
+  tap: () => {},
+  cardFace: () => null,
+};
+
+export const fmtCoins = (v: number) => (v < 10 ? v.toFixed(1).replace('.', ',') : Math.floor(v).toLocaleString('fr-FR'));
+
+/** Élévation de la vue (rad) : 50°, dans la plage 35–55° des jeux de gestion (plus haut = la pièce remplit mieux un écran en hauteur). */
+const ELEV = THREE.MathUtils.degToRad(50);
+const WALL_H = 2.2;
+const WALL_T = 0.15;
+const ZOOM_MIN = 0.8;
+const ZOOM_MAX = 2.6;
+const CUSTOMER_SCALE = 1.35;
+
+/** Couleurs des boîtes grises : une teinte par sorte de meuble, pour lire le plan d'un coup d'œil. */
+const FIXTURE_LOOK: Record<FixtureKind, { color: number; h: number }> = {
+  shelf: { color: 0xb9b3c4, h: 1.0 },
+  showcase: { color: 0xd8d4e4, h: 0.9 },
+  counter: { color: 0xe39ab0, h: 0.8 }, // la caisse doit se repérer d'un coup d'œil : seule couleur franche
+  deco: { color: 0x8fcf8a, h: 0.7 },
+};
+
+/** Tenues pastel des clients. */
+const OUTFITS = [0xe8708c, 0x3fb8a0, 0x8a72ef, 0xff9f45, 0x4f9fe0, 0xf2c230, 0x8cc63e, 0xd26cc0];
+const SKINS = [0xffe0c9, 0xf6c9a6, 0xd9a27b, 0xa8724f, 0xffd6c2];
+
+interface Body {
+  root: THREE.Group;
+  bob: THREE.Group;
+  phase: number;
+}
+
+function blobTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  g.addColorStop(0, 'rgba(40,25,55,0.55)');
+  g.addColorStop(1, 'rgba(40,25,55,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+function floorTexture(w: number, d: number) {
+  const px = 64;
+  const c = document.createElement('canvas');
+  c.width = w * px;
+  c.height = d * px;
+  const ctx = c.getContext('2d')!;
+  for (let z = 0; z < d; z++)
+    for (let x = 0; x < w; x++) {
+      ctx.fillStyle = (x + z) % 2 ? '#e9e4ee' : '#dcd6e3';
+      ctx.fillRect(x * px, z * px, px, px);
+    }
+  ctx.strokeStyle = 'rgba(120,105,140,0.25)';
+  ctx.lineWidth = 2;
+  for (let x = 0; x <= w; x++) {
+    ctx.beginPath();
+    ctx.moveTo(x * px, 0);
+    ctx.lineTo(x * px, d * px);
+    ctx.stroke();
+  }
+  for (let z = 0; z <= d; z++) {
+    ctx.beginPath();
+    ctx.moveTo(0, z * px);
+    ctx.lineTo(w * px, z * px);
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+function gridTexture(w: number, d: number) {
+  const px = 32;
+  const c = document.createElement('canvas');
+  c.width = w * px;
+  c.height = d * px;
+  const ctx = c.getContext('2d')!;
+  ctx.strokeStyle = 'rgba(77,60,82,0.55)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([5, 4]);
+  for (let x = 0; x <= w; x++) {
+    ctx.beginPath();
+    ctx.moveTo(x * px, 0);
+    ctx.lineTo(x * px, d * px);
+    ctx.stroke();
+  }
+  for (let z = 0; z <= d; z++) {
+    ctx.beginPath();
+    ctx.moveTo(0, z * px);
+    ctx.lineTo(w * px, z * px);
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** La boutique de gestion vue de dessus : le monde est incliné, la caméra du jeu ne bouge pas. */
+export class TycoonScene extends THREE.Group {
+  readonly sim: ShopSim;
+  private readonly yaw = new THREE.Group();
+  private readonly world = new THREE.Group();
+  private readonly bodies = new Map<number, Body>();
+  private readonly bodyGeo = new THREE.CapsuleGeometry(0.15, 0.2, 4, 12);
+  private readonly headGeo = new THREE.SphereGeometry(0.18, 16, 12);
+  private readonly eyeGeo = new THREE.SphereGeometry(0.022, 8, 6);
+  private readonly eyeMat = new THREE.MeshBasicMaterial({ color: 0x3a2947 });
+  private readonly blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false });
+  private readonly blobGeo = new THREE.PlaneGeometry(0.6, 0.6);
+  private readonly floaters: HTMLElement;
+  private fit = 1;
+  // Zoom par défaut : la pièce remplit ~70 % de la hauteur jouable ; les coins gauche/droite débordent (on glisse pour les voir)
+  private zoom = 1.45;
+  private readonly ray = new THREE.Raycaster();
+  private readonly plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private readonly inv = new THREE.Matrix4();
+  private grab: { a: THREE.Vector3; w: THREE.Vector3 } | null = null;
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  private pinch: { d: number; z: number } | null = null;
+  private readonly bubbleMats = new Map<Thought, THREE.SpriteMaterial>();
+  private readonly bubbles: { sprite: THREE.Sprite; id: number; t: number }[] = [];
+  private packItems: THREE.Mesh[] = [];
+  private pickables: THREE.Object3D[] = [];
+  /** La pièce (sol, murs, porte, comptoir) et les meubles du plan : reconstruits quand le plan change. */
+  private readonly room = new THREE.Group();
+  private readonly furn = new THREE.Group();
+  private readonly overlay: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly ghost = new THREE.Group();
+  private readonly selection = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffd54a, transparent: true, opacity: 0.55, depthWrite: false }));
+  private readonly spinners: THREE.Object3D[] = [];
+  private readonly litterMeshes = new Map<string, THREE.Object3D>();
+  private readonly workerBodies = new Map<string, Body>();
+  private cashierBody: Body | null = null;
+  private readonly litterGeo = new THREE.IcosahedronGeometry(0.27, 0);
+  private readonly hatGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.06, 16);
+  private readonly brimGeo = new THREE.BoxGeometry(0.2, 0.025, 0.14);
+  private readonly crownGeo = new THREE.CylinderGeometry(0.15, 0.12, 0.16, 5, 1, true);
+  private readonly apronGeo = new THREE.BoxGeometry(0.24, 0.26, 0.04);
+  private roomSize = '';
+  private readonly mats = new Map<number, THREE.MeshStandardMaterial>();
+  private tapStart: { x: number; y: number } | null = null;
+  private shownItems = -1;
+
+  private hooks: TycoonHooks = NEUTRAL_HOOKS;
+  /** Vrai dès que le joueur a zoomé lui-même : on ne recadre plus automatiquement. */
+  private userZoomed = false;
+
+  constructor(private stage: Stage) {
+    super();
+    const grid = defaultGrid();
+    this.sim = new ShopSim(mapFromGrid(grid), mulberry32(Date.now() >>> 0));
+    this.rotation.x = ELEV;
+    this.yaw.rotation.y = -Math.PI / 4;
+    this.add(this.yaw);
+    this.yaw.add(this.world);
+    this.world.position.set(-grid.w / 2, 0, -grid.d / 2);
+    this.overlay = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    this.overlay.rotation.x = -Math.PI / 2;
+    this.overlay.position.y = 0.01;
+    this.overlay.visible = false;
+    this.selection.rotation.x = -Math.PI / 2;
+    this.selection.position.y = 0.015;
+    this.selection.visible = false;
+    this.ghost.visible = false;
+    this.world.add(this.room, this.furn, this.overlay, this.selection, this.ghost);
+    this.setLayout(grid);
+    this.floaters = document.createElement('div');
+    this.floaters.className = 'floaters';
+    document.body.append(this.floaters);
+    this.visible = false;
+    this.listen();
+  }
+
+  // ---------- Construction ----------
+  private mat(color: number) {
+    let m = this.mats.get(color);
+    if (!m) this.mats.set(color, (m = new THREE.MeshStandardMaterial({ color, roughness: 0.85 })));
+    return m;
+  }
+
+  /** Le plan change : pièce (si la taille a changé), meubles, et chemins des clients. */
+  setLayout(g: GridLayout) {
+    this.sim.setMap(mapFromGrid(g));
+    const size = `${g.w}x${g.d}`;
+    if (size !== this.roomSize) {
+      this.roomSize = size;
+      this.buildRoom(g.w, g.d);
+      this.world.position.set(-g.w / 2, 0, -g.d / 2); // la vue se recentre sur la boutique agrandie
+      this.clampPan();
+      if (this.visible) this.layout();
+    }
+    this.buildFurniture(g);
+  }
+
+  /** Des cases s'illuminent en jaune puis s'éteignent (meuble posé, rangées gagnées) ; le meuble fait un petit saut. */
+  flashCells(cells: Cell[], itemId?: string) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffd54a, transparent: true, opacity: 0.75, depthWrite: false });
+    const g = new THREE.Group();
+    for (const c of cells) {
+      const t = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94), mat);
+      t.rotation.x = -Math.PI / 2;
+      t.position.set(c.x + 0.5, 0.025, c.z + 0.5);
+      g.add(t);
+    }
+    this.world.add(g);
+    gsap.fromTo(mat, { opacity: 0.85 }, { opacity: 0, duration: 1.6, delay: 0.3, ease: 'power2.in', onComplete: () => (this.world.remove(g), mat.dispose()) });
+    const o = itemId ? this.furn.children.find((x) => x.userData.itemId === itemId) : undefined;
+    if (o) gsap.fromTo(o.scale, { x: 0.6, y: 1.5, z: 0.6 }, { x: 1, y: 1, z: 1, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
+  }
+
+  /** Cache un meuble pendant qu'on le déplace (son aperçu le remplace). */
+  hideItem(id: string | null) {
+    for (const o of this.furn.children) o.visible = o.userData.itemId !== id;
+  }
+
+  private buildRoom(w: number, d: number) {
+    this.room.clear();
+    const door = DOOR;
+    const mat = (c: number) => this.mat(c);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: floorTexture(w, d), roughness: 0.9 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(w / 2, 0, d / 2);
+    this.room.add(floor);
+    // Quadrillage du mode Aménager
+    this.overlay.material.map?.dispose();
+    this.overlay.material.map = gridTexture(w, d);
+    this.overlay.material.needsUpdate = true;
+    this.overlay.scale.set(w, d, 1);
+    this.overlay.position.set(w / 2, 0.01, d / 2);
+
+    // Murs du fond (x = 0 et z = 0), avec la porte dans le mur de gauche
+    const wallMat = mat(0xcfc8d8);
+    const wallZ = new THREE.Mesh(new THREE.BoxGeometry(w + WALL_T, WALL_H, WALL_T), wallMat);
+    wallZ.position.set(w / 2 - WALL_T / 2, WALL_H / 2, -WALL_T / 2);
+    const before = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H, door.z), wallMat);
+    before.position.set(-WALL_T / 2, WALL_H / 2, door.z / 2);
+    const afterLen = d - door.z - 1;
+    const after = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H, afterLen), wallMat);
+    after.position.set(-WALL_T / 2, WALL_H / 2, door.z + 1 + afterLen / 2);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H - 1.6, 1), wallMat);
+    lintel.position.set(-WALL_T / 2, 1.6 + (WALL_H - 1.6) / 2, door.z + 0.5);
+    // Paillasson et cadre de porte verts : on voit où entrent les clients
+    const mat2 = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.8), mat(0x6fc2a6));
+    mat2.rotation.x = -Math.PI / 2;
+    mat2.position.set(0.45, 0.005, door.z + 0.5);
+    // Sol extérieur derrière la porte (sinon on voit le vide)
+    const outside = new THREE.Mesh(new THREE.PlaneGeometry(2, 1.2), mat(0xbfb6c9));
+    outside.rotation.x = -Math.PI / 2;
+    outside.position.set(-1, -0.01, door.z + 0.5);
+    for (const z of [door.z - 0.06, door.z + 1.06]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.7, 0.12), mat(0x6fc2a6));
+      post.position.set(0.02, 0.85, z);
+      this.room.add(post);
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 1.24), mat(0x6fc2a6));
+    top.position.set(0.02, 1.68, door.z + 0.5);
+    this.room.add(wallZ, before, after, lintel, mat2, outside, top);
+
+    // Comptoir (fixe) : la seule couleur franche, avec sa caisse
+    const look = FIXTURE_LOOK.counter;
+    for (const c of COUNTER) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.92, look.h, 0.92), mat(look.color));
+      b.position.set(c.x + 0.5, look.h / 2, c.z + 0.5);
+      b.userData.kind = 'counter';
+      this.room.add(b);
+    }
+    const reg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 0.4), mat(0x8a5a9e));
+    reg.position.set(COUNTER[0].x + 0.5, look.h + 0.17, COUNTER[0].z + 0.55);
+    reg.rotation.x = -0.25;
+    this.room.add(reg);
+  }
+
+  /** Un meuble du plan (boîtes simples, une silhouette par sorte). */
+  private makeItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { cards?: number[] }, ghost?: THREE.Material): THREE.Group {
+    const g = new THREE.Group();
+    const cells = footprint(it);
+    const minX = Math.min(...cells.map((c) => c.x));
+    const minZ = Math.min(...cells.map((c) => c.z));
+    const sx = Math.max(...cells.map((c) => c.x)) - minX + 1;
+    const sz = Math.max(...cells.map((c) => c.z)) - minZ + 1;
+    g.position.set(minX + sx / 2, 0, minZ + sz / 2);
+    const m = (c: number) => ghost ?? this.mat(c);
+    const box = (w: number, h: number, d: number, color: number, y = h / 2) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m(color));
+      b.position.y = y;
+      g.add(b);
+      return b;
+    };
+    const cardPlane = (num: number, w: number) => {
+      const tex = num && !ghost ? this.hooks.cardFace(num) : null;
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 1.4), tex ? new THREE.MeshBasicMaterial({ map: tex }) : m(0xf3eef6));
+      return plane;
+    };
+    const along = sx >= sz; // le grand côté du meuble suit x
+    switch (it.kind) {
+      case 'rayon': {
+        box(sx - 0.08, 1.0, sz - 0.08, 0xb9b3c4);
+        if (!ghost) {
+          // Sachets : 3 par case, ils disparaissent quand la réserve se vide
+          const n = cells.length * 3;
+          for (let k = 0; k < n; k++) {
+            const t = (k + 0.5) / n - 0.5;
+            const pk = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.28, 0.07), this.mat(PACK_COLORS[(it.x * 3 + it.z * 7 + k) % PACK_COLORS.length]));
+            pk.position.set(along ? t * sx : (k % 2 ? 0.06 : -0.06), 1.14, along ? (k % 2 ? 0.06 : -0.06) : t * sz);
+            pk.rotation.y = (along ? 0 : Math.PI / 2) + ((k % 3) - 1) * 0.25;
+            g.add(pk);
+            this.packItems.push(pk);
+          }
+        }
+        break;
+      }
+      case 'cabinet': {
+        box(sx - 0.08, 0.62, sz - 0.08, 0xd8d4e4);
+        const glass = box(sx - 0.12, 0.3, sz - 0.12, 0xffffff, 0.78);
+        if (!ghost) glass.material = new THREE.MeshStandardMaterial({ color: 0xdff2ff, transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false });
+        const cards = it.cards ?? [];
+        for (let k = 0; k < 4; k++) {
+          const t = (k + 0.5) / 4 - 0.5;
+          const c = cardPlane(cards[k] ?? 0, 0.32);
+          c.rotation.x = -Math.PI / 2 + 0.5;
+          if (!along) c.rotation.z = Math.PI / 2;
+          c.position.set(along ? t * (sx - 0.2) : 0, 0.7, along ? 0 : t * (sz - 0.2));
+          g.add(c);
+        }
+        break;
+      }
+      case 'stand': {
+        const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.8, 16), m(0xd8d4e4));
+        ped.position.y = 0.4;
+        g.add(ped);
+        const c = cardPlane(it.cards?.[0] ?? 0, 0.42);
+        c.position.y = 1.15;
+        const spin = new THREE.Group();
+        spin.add(c);
+        g.add(spin);
+        if (!ghost) this.spinners.push(spin);
+        break;
+      }
+      case 'shelf': {
+        // Étagère murale : un banc bas, une planche au mur et 3 cartes accrochées
+        box(0.92, 0.45, 0.92, 0xc9c2d4);
+        const onX0 = it.x === 0; // contre le mur de gauche (x = 0) sinon contre le mur du fond (z = 0)
+        const board = new THREE.Mesh(new THREE.BoxGeometry(onX0 ? 0.12 : 0.92, 0.06, onX0 ? 0.92 : 0.12), m(0xa79db6));
+        board.position.set(onX0 ? -0.4 : 0, 1.25, onX0 ? 0 : -0.4);
+        g.add(board);
+        const cards = it.cards ?? [];
+        for (let k = 0; k < 3; k++) {
+          const t = (k - 1) * 0.28;
+          const c = cardPlane(cards[k] ?? 0, 0.24);
+          c.position.set(onX0 ? -0.36 : t, 1.47, onX0 ? t : -0.36);
+          c.rotation.y = onX0 ? Math.PI / 2 : 0;
+          g.add(c);
+        }
+        break;
+      }
+      case 'plante': {
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.32, 12), m(0xd98c6a));
+        pot.position.y = 0.16;
+        const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 1), m(0x6fbf73));
+        leaves.position.y = 0.6;
+        g.add(pot, leaves);
+        break;
+      }
+    }
+    return g;
+  }
+
+  private buildFurniture(g: GridLayout) {
+    this.furn.clear();
+    this.packItems = [];
+    this.spinners.length = 0;
+    this.shownItems = -1;
+    this.pickables = [...this.room.children.filter((o) => o.userData.kind === 'counter')];
+    for (const it of g.items) {
+      const o = this.makeItem(it);
+      o.userData.itemId = it.id;
+      o.userData.kind = it.kind === 'rayon' ? 'shelf' : it.kind === 'plante' ? 'deco' : 'showcase';
+      this.furn.add(o);
+      this.pickables.push(o);
+    }
+  }
+
+  // ---------- Aménager ----------
+  /** Quadrillage visible pendant l'aménagement. */
+  setEditing(on: boolean) {
+    this.overlay.visible = on;
+    if (!on) {
+      this.setGhost(null);
+      this.setSelected(null);
+    }
+  }
+
+  /** Aperçu du meuble à poser : vert si c'est possible, rouge sinon. */
+  setGhost(cand: (Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { cards?: number[] }) | null, ok = true) {
+    this.ghost.clear();
+    this.ghost.visible = !!cand;
+    if (!cand) return;
+    const mat = new THREE.MeshBasicMaterial({ color: ok ? 0x4fb37b : 0xe2574c, transparent: true, opacity: 0.55, depthWrite: false });
+    const o = this.makeItem(cand, mat);
+    this.ghost.add(o);
+    for (const c of footprint(cand)) {
+      const tile = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), mat);
+      tile.rotation.x = -Math.PI / 2;
+      tile.position.set(c.x + 0.5, 0.02, c.z + 0.5);
+      this.ghost.add(tile);
+    }
+  }
+
+  /** Meuble sélectionné : une dalle jaune dessous et un petit saut. */
+  setSelected(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { id?: string } | null) {
+    this.selection.visible = !!it;
+    if (!it) return;
+    const cells = footprint(it);
+    const minX = Math.min(...cells.map((c) => c.x));
+    const minZ = Math.min(...cells.map((c) => c.z));
+    const sx = Math.max(...cells.map((c) => c.x)) - minX + 1;
+    const sz = Math.max(...cells.map((c) => c.z)) - minZ + 1;
+    this.selection.scale.set(sx + 0.1, sz + 0.1, 1);
+    this.selection.position.set(minX + sx / 2, 0.015, minZ + sz / 2);
+    const o = this.furn.children.find((c) => c.userData.itemId === it.id);
+    if (o) gsap.fromTo(o.position, { y: 0.25 }, { y: 0, duration: 0.45, ease: 'bounce.out' });
+  }
+
+  /**
+   * Un personnage : client (tenue pastel), collectionneur (doré + couronne),
+   * employé (casquette + tablier de la couleur de son métier).
+   */
+  private makeBody(c: { look: number }, kind: 'client' | 'vip' | 'cleaner' | 'stocker' | 'cashier' = 'client'): Body {
+    const root = new THREE.Group();
+    const bob = new THREE.Group();
+    const STAFF_COLORS = { cleaner: 0x3aa76d, stocker: 0xd0874a, cashier: 0xd8708a };
+    const color = kind === 'vip' ? 0xe6b23a : kind === 'client' ? OUTFITS[Math.floor(c.look * OUTFITS.length)] : 0xf4f0ea;
+    const outfit = new THREE.MeshStandardMaterial({ color, roughness: kind === 'vip' ? 0.35 : 0.7, metalness: kind === 'vip' ? 0.4 : 0 });
+    const skin = new THREE.MeshStandardMaterial({ color: SKINS[Math.floor(((c.look * 7.31) % 1) * SKINS.length)], roughness: 0.6 });
+    const body = new THREE.Mesh(this.bodyGeo, outfit);
+    body.position.y = 0.3;
+    const head = new THREE.Mesh(this.headGeo, skin);
+    head.position.y = 0.64;
+    for (const x of [-0.065, 0.065]) {
+      const eye = new THREE.Mesh(this.eyeGeo, this.eyeMat);
+      eye.position.set(x, 0.67, 0.165);
+      bob.add(eye);
+    }
+    bob.add(body, head);
+    if (kind === 'vip') {
+      const crown = new THREE.Mesh(this.crownGeo, new THREE.MeshStandardMaterial({ color: 0xffd54a, metalness: 0.8, roughness: 0.25, side: THREE.DoubleSide }));
+      crown.position.y = 0.86;
+      bob.add(crown);
+      // Cercle doré au sol qui pulse : on le repère d'un coup d'œil
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32), new THREE.MeshBasicMaterial({ color: 0xffc928, transparent: true, opacity: 0.9, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.02;
+      ring.userData.pulse = true;
+      root.add(ring);
+    } else if (kind !== 'client') {
+      const tint = new THREE.MeshStandardMaterial({ color: STAFF_COLORS[kind], roughness: 0.6 });
+      const hat = new THREE.Mesh(this.hatGeo, tint);
+      hat.position.y = 0.8;
+      const brim = new THREE.Mesh(this.brimGeo, tint);
+      brim.position.set(0, 0.78, 0.17);
+      const apron = new THREE.Mesh(this.apronGeo, tint);
+      apron.position.set(0, 0.3, 0.14);
+      bob.add(hat, brim, apron);
+    }
+    const blob = new THREE.Mesh(this.blobGeo, this.blobMat);
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.y = 0.01;
+    root.add(blob, bob);
+    // Un peu plus grands que nature (~0,9 case) : lisibles à 375 px de large
+    root.scale.setScalar(0.001);
+    const size = kind === 'vip' ? CUSTOMER_SCALE * 1.3 : CUSTOMER_SCALE;
+    gsap.to(root.scale, { x: size, y: size, z: size, duration: 0.3, ease: 'back.out(2)' });
+    this.world.add(root);
+    root.userData.kind = kind;
+    return { root, bob, phase: c.look * 10 };
+  }
+
+  /** Fait marcher / tourner un personnage vers son état. */
+  private pose(b: Body, w: { x: number; z: number; heading: number; moving: boolean; speed: number }, dt: number, working = false) {
+    b.root.position.set(w.x, 0, w.z);
+    for (const o of b.root.children) if (o.userData.pulse) o.scale.setScalar(1 + 0.18 * Math.sin(performance.now() / 220));
+    const dy = Math.atan2(Math.sin(w.heading - b.root.rotation.y), Math.cos(w.heading - b.root.rotation.y));
+    b.root.rotation.y += dy * (1 - Math.exp(-dt * 12));
+    if (w.moving || working) b.phase += dt * w.speed * (working ? 10 : 7);
+    const s = Math.sin(b.phase);
+    b.bob.position.y = w.moving ? Math.abs(s) * 0.06 : working ? Math.abs(s) * 0.03 : 0;
+    b.bob.rotation.z = w.moving ? s * 0.12 : b.bob.rotation.z * 0.9;
+    b.bob.rotation.x = working && !w.moving ? 0.25 + s * 0.08 : b.bob.rotation.x * 0.9; // penché sur son travail
+  }
+
+  // ---------- Vue ----------
+  /** Branche la boutique (économie, interface) sur la scène et la simulation. */
+  connect(h: TycoonHooks) {
+    this.hooks = h;
+    this.sim.hooks = h;
+  }
+
+  /** Zone libre à l'écran (px) : sous le HUD, au-dessus du panneau de la boutique. */
+  private freeArea() {
+    const top = 60;
+    const bar = document.querySelector('.tycoon-bar')?.getBoundingClientRect();
+    const tabs = document.getElementById('tabs')?.getBoundingClientRect();
+    const bottom = bar && bar.height > 0 ? bar.top - 6 : tabs ? tabs.top : innerHeight;
+    return { top, bottom: Math.max(top + 100, bottom) };
+  }
+
+  /**
+   * Cadre : la pièce (sol + murs) occupe ~78 % de la hauteur libre, sans dépasser 1,6× la largeur
+   * (les coins gauche/droite débordent, on glisse pour les voir). Le zoom au doigt part de là.
+   */
+  private layout() {
+    const { w, d } = this.sim.map;
+    const diag = (w + d) / Math.SQRT2;
+    const { top, bottom } = this.freeArea();
+    const ppu = this.stage.view.pxPerUnit;
+    this.fit = (this.stage.view.w * 0.98) / diag;
+    if (!this.userZoomed) {
+      const roomH = diag * Math.sin(ELEV) + WALL_H * Math.cos(ELEV);
+      const s = (0.78 * (bottom - top)) / (ppu * roomH);
+      this.zoom = THREE.MathUtils.clamp(s / this.fit, 0.9, 1.6);
+    }
+    const s = this.fit * this.zoom;
+    this.scale.setScalar(s);
+    // Centre de la zone libre, en unités du monde (la caméra vise y = −0,35 au centre de l'écran)
+    const cy = -0.35 + (innerHeight / 2 - (top + bottom) / 2) / ppu;
+    this.position.set(0, cy - WALL_H * Math.cos(ELEV) * s * 0.3, 0);
+  }
+
+  show(on: boolean) {
+    this.visible = on;
+    if (on) this.layout();
+    else this.floaters.replaceChildren();
+  }
+
+  private floorHit(x: number, y: number, out: THREE.Vector3) {
+    this.ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.stage.camera);
+    this.updateMatrixWorld(true);
+    this.inv.copy(this.yaw.matrixWorld).invert();
+    const r = this.ray.ray.clone().applyMatrix4(this.inv);
+    return r.intersectPlane(this.plane, out);
+  }
+
+  private listen() {
+    const el = this.stage.renderer.domElement;
+    el.addEventListener('pointerdown', (e) => {
+      if (!this.visible) return;
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.tapStart = this.pointers.size === 1 ? { x: e.clientX, y: e.clientY } : null;
+      if (this.pointers.size === 1) {
+        const a = this.floorHit(e.clientX, e.clientY, new THREE.Vector3());
+        this.grab = a ? { a, w: this.world.position.clone() } : null;
+      } else if (this.pointers.size === 2) {
+        const [p, q] = [...this.pointers.values()];
+        this.pinch = { d: Math.hypot(p.x - q.x, p.y - q.y), z: this.zoom };
+        this.grab = null;
+      }
+    });
+    addEventListener('pointermove', (e) => {
+      if (!this.visible || !this.pointers.has(e.pointerId)) return;
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pinch && this.pointers.size >= 2) {
+        const [p, q] = [...this.pointers.values()];
+        this.setZoom(this.pinch.z * (Math.hypot(p.x - q.x, p.y - q.y) / this.pinch.d));
+      } else if (this.grab) {
+        // La case attrapée reste sous le doigt
+        this.world.position.copy(this.grab.w);
+        const b = this.floorHit(e.clientX, e.clientY, new THREE.Vector3());
+        if (b) this.world.position.copy(this.grab.w).add(b.sub(this.grab.a));
+        this.clampPan();
+      }
+    });
+    const up = (e: PointerEvent) => {
+      if (this.visible && this.tapStart && e.type === 'pointerup' && Math.hypot(e.clientX - this.tapStart.x, e.clientY - this.tapStart.y) < 10) {
+        this.tap(e.clientX, e.clientY);
+      }
+      this.tapStart = null;
+      this.pointers.delete(e.pointerId);
+      if (this.pointers.size < 2) this.pinch = null;
+      if (this.pointers.size === 0) this.grab = null;
+    };
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.visible) return;
+        e.preventDefault();
+        this.setZoom(this.zoom * Math.exp(-e.deltaY * 0.0015));
+      },
+      { passive: false },
+    );
+  }
+
+  private tap(x: number, y: number) {
+    this.ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.stage.camera);
+    const p = this.floorHit(x, y, new THREE.Vector3());
+    const cell = p ? { x: Math.floor(p.x - this.world.position.x), z: Math.floor(p.z - this.world.position.z) } : null;
+    // Le collectionneur, puis les papiers (petits : on accepte un toucher sur la case)
+    const vips = [...this.bodies.entries()].filter(([, b]) => b.root.userData.kind === 'vip');
+    const vipHit = this.ray.intersectObjects(vips.map(([, b]) => b.root), true)[0];
+    if (vipHit) {
+      const isIn = (o: THREE.Object3D | null, root: THREE.Object3D) => {
+        for (; o; o = o.parent) if (o === root) return true;
+        return false;
+      };
+      const id = vips.find(([, b]) => isIn(vipHit.object, b.root))?.[0];
+      if (id !== undefined) return this.hooks.tap({ cell, itemId: null, kind: null, customerId: id });
+    }
+    if (cell && this.litterMeshes.has(`${cell.x},${cell.z}`) && !this.overlay.visible) return this.hooks.tap({ cell, itemId: null, kind: null, litter: cell });
+    const hit = this.ray.intersectObjects(this.pickables, true)[0];
+    if (hit) {
+      let o: THREE.Object3D | null = hit.object;
+      while (o && !o.userData.kind) o = o.parent;
+      if (o) {
+        if (!this.overlay.visible) gsap.fromTo(o.scale, { y: 1.12 }, { y: 1, duration: 0.35, ease: 'back.out(3)' });
+        this.hooks.tap({ cell, itemId: (o.userData.itemId as string) ?? null, kind: o.userData.kind as FixtureKind });
+        return;
+      }
+    }
+    this.hooks.tap({ cell, itemId: null, kind: null });
+  }
+
+  setZoom(z: number) {
+    this.userZoomed = true;
+    this.zoom = THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
+    this.layout();
+    this.clampPan();
+  }
+
+  private clampPan() {
+    const { w, d } = this.sim.map;
+    const p = this.world.position;
+    const m = 2;
+    p.x = THREE.MathUtils.clamp(p.x, -w / 2 - m, -w / 2 + m);
+    p.z = THREE.MathUtils.clamp(p.z, -d / 2 - m, -d / 2 + m);
+  }
+
+  // ---------- Boucle ----------
+  update(dt: number) {
+    if (!this.visible) return;
+    this.sim.step(dt);
+    for (const e of this.sim.events) {
+      if (e.t === 'gone') {
+        const b = this.bodies.get(e.id);
+        if (b) this.world.remove(b.root);
+        this.bodies.delete(e.id);
+        this.hooks.visit(e.sat);
+      } else if (e.t === 'pay') {
+        // Le montant sort de la caisse (pas de la tête du client, où s'affiche sa bulle)
+        const till = this.sim.map.fixtures.find((f) => f.kind === 'counter')!.cells[0];
+        this.sale(till.x + 0.5, till.z + 0.4, this.hooks.sell());
+      }
+      else if (e.t === 'thought') this.think(e.id, e.kind);
+      else if (e.t === 'litter') this.addLitter(e.x, e.z);
+      else if (e.t === 'cleaned') this.removeLitter(e.x, e.z);
+      else if (e.t === 'vip') this.hooks.vipArrived?.(e.id);
+    }
+    this.sim.events.length = 0;
+    this.updateBubbles(dt);
+    this.updateStock();
+    for (const sp of this.spinners) sp.rotation.y += dt * 0.9;
+    for (const c of this.sim.customers) {
+      let b = this.bodies.get(c.id);
+      if (!b) {
+        b = this.makeBody(c, c.vip ? 'vip' : 'client');
+        this.bodies.set(c.id, b);
+      }
+      this.pose(b, c, dt);
+    }
+    // Employés qui circulent
+    for (const [role, b] of this.workerBodies) {
+      if (!this.sim.workers.some((w) => w.role === role)) {
+        this.world.remove(b.root);
+        this.workerBodies.delete(role);
+      }
+    }
+    for (const w of this.sim.workers) {
+      let b = this.workerBodies.get(w.role);
+      if (!b) {
+        b = this.makeBody({ look: 0.3 }, w.role);
+        this.workerBodies.set(w.role, b);
+      }
+      this.pose(b, w, dt, w.busy);
+    }
+    // Le vendeur derrière le comptoir, tourné vers les clients ; il s'active quand quelqu'un paie
+    const level = this.hooks.cashierLevel?.() ?? 0;
+    if (level > 0 && !this.cashierBody) this.cashierBody = this.makeBody({ look: 0.6 }, 'cashier');
+    if (level === 0 && this.cashierBody) {
+      this.world.remove(this.cashierBody.root);
+      this.cashierBody = null;
+    }
+    if (this.cashierBody) {
+      const paying = this.sim.customers.some((c) => c.state === 'pay');
+      this.pose(this.cashierBody, { x: COUNTER[0].x + 1, z: COUNTER[0].z - 0.45, heading: 0, moving: false, speed: 1.4 }, dt, paying);
+    }
+  }
+
+  private addLitter(x: number, z: number) {
+    const k = `${x},${z}`;
+    if (this.litterMeshes.has(k)) return;
+    // Papier froissé ou emballage de couleur : bien visible sur le sol clair
+    const m = new THREE.Mesh(this.litterGeo, this.mat([0xf6f2e8, 0xff8fa8, 0x7fc4ff, 0xffd166][(x * 3 + z) % 4]));
+    m.position.set(x + 0.5 + ((x * 7) % 3) * 0.1 - 0.1, 0.1, z + 0.5 + ((z * 5) % 3) * 0.1 - 0.1);
+    m.rotation.set(x, z, x + z);
+    m.scale.set(1, 0.5, 1);
+    gsap.from(m.scale, { x: 0.001, y: 0.001, z: 0.001, duration: 0.3, ease: 'back.out(2)' });
+    this.world.add(m);
+    this.litterMeshes.set(k, m);
+  }
+
+  private removeLitter(x: number, z: number) {
+    const k = `${x},${z}`;
+    const m = this.litterMeshes.get(k);
+    if (!m) return;
+    this.litterMeshes.delete(k);
+    gsap.to(m.scale, { x: 0.001, y: 0.001, z: 0.001, duration: 0.25, ease: 'back.in(2)', onComplete: () => this.world.remove(m) });
+  }
+
+  /** Ramasser un papier à la main. */
+  cleanLitter(cell: Cell) {
+    if (this.sim.cleanAt(cell)) this.hooks.cleaned?.(true);
+  }
+
+  /** Rayons : autant de sachets visibles que de réserve (répartis sur toutes les étagères). */
+  private updateStock() {
+    const n = this.packItems.length;
+    const want = Math.round(THREE.MathUtils.clamp(this.hooks.stockRatio(), 0, 1) * n);
+    if (want === this.shownItems) return;
+    this.shownItems = want;
+    // Ordre entrelacé : chaque étagère se vide au même rythme
+    this.packItems.forEach((it, i) => {
+      const rank = (i % 3) * Math.ceil(n / 3) + Math.floor(i / 3);
+      it.visible = rank < want;
+    });
+  }
+
+  /** Bulle de pensée au-dessus d'un client. */
+  private think(id: number, kind: Thought) {
+    this.hooks.thought(kind);
+    if (!this.bubbleMats.has(kind)) this.bubbleMats.set(kind, new THREE.SpriteMaterial({ map: bubbleTexture(kind), depthWrite: false }));
+    const old = this.bubbles.find((b) => b.id === id);
+    if (old) old.t = 99; // une seule bulle à la fois par client
+    const sprite = new THREE.Sprite(this.bubbleMats.get(kind)!);
+    sprite.renderOrder = 10;
+    sprite.scale.setScalar(0.001);
+    this.world.add(sprite);
+    this.bubbles.push({ sprite, id, t: 0 });
+  }
+
+  private updateBubbles(dt: number) {
+    const LIFE = 2.2;
+    for (let i = this.bubbles.length - 1; i >= 0; i--) {
+      const b = this.bubbles[i];
+      b.t += dt;
+      const c = this.sim.customers.find((x) => x.id === b.id);
+      if (b.t > LIFE || !c) {
+        this.world.remove(b.sprite);
+        this.bubbles.splice(i, 1);
+        continue;
+      }
+      // Arrivée en rebond, petite flottaison, disparition rapide
+      const pop = b.t < 0.25 ? 1 + 0.25 * Math.sin((b.t / 0.25) * Math.PI) : b.t > LIFE - 0.2 ? (LIFE - b.t) / 0.2 : 1;
+      b.sprite.scale.setScalar(1.55 * Math.min(1, b.t / 0.12) * pop);
+      // Au-dessus de la tête, plus haut que le montant d'une vente (qui saute à 1,1)
+      b.sprite.position.set(c.x, 2.25 + Math.sin(b.t * 3) * 0.05, c.z);
+    }
+  }
+
+  /** Vente : le montant saute au-dessus de la caisse. */
+  private sale(x: number, z: number, amount: number) {
+    const p = new THREE.Vector3(x, 1.1, z);
+    this.world.localToWorld(p);
+    const s = this.stage.toScreen(p);
+    const d = document.createElement('div');
+    d.className = 'floater sale';
+    d.textContent = `+🪙 ${fmtCoins(amount)}`;
+    // Jamais coupé par le bord de l'écran
+    d.style.left = `${THREE.MathUtils.clamp(s.x, 48, innerWidth - 56)}px`;
+    d.style.top = `${s.y}px`;
+    this.floaters.append(d);
+    gsap.fromTo(d, { y: 0, opacity: 0, scale: 0.6 }, { y: -36, opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(2)' });
+    gsap.to(d, { opacity: 0, y: -60, duration: 0.5, delay: 0.9, onComplete: () => d.remove() });
+  }
+}
