@@ -1,0 +1,321 @@
+/* ==========================================================================
+   Thème « Poche douce » — une seule identité pour toute l'interface
+   (chargé après les styles de base d'index.html : il les affine)
+   Crème + prune + or, rondeurs, boutons en relief qu'on a envie d'appuyer.
+   ========================================================================== */
+:root {
+  --ink: #4a3552;
+  --ink-soft: #6d5a74;
+  --cream: #fffaf5;
+  --card: rgba(255, 251, 247, 0.95);
+  --line: rgba(74, 53, 82, 0.1);
+  --plum: #7a52a0;
+  --plum-dark: #553873;
+  --gold: #f6c24a;
+  --gold-dark: #b9781d;
+  --mint: #5cbf9c;
+  --rose: #f29bb4;
+  --shadow: 0 10px 28px rgba(74, 53, 82, 0.18), 0 2px 6px rgba(74, 53, 82, 0.1);
+  --radius: 22px;
+}
+
+/* ---------- Boutons ---------- */
+button {
+  font: 600 15px Fredoka, sans-serif;
+  color: var(--ink);
+  background: linear-gradient(180deg, #ffffff, #f6eef4);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 0 rgba(74, 53, 82, 0.14), 0 4px 10px rgba(74, 53, 82, 0.08);
+  transition: transform 0.08s, box-shadow 0.08s, filter 0.2s;
+}
+button:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(74, 53, 82, 0.14);
+}
+button.primary {
+  color: #fff;
+  border: 0;
+  background: linear-gradient(180deg, #9468bd, var(--plum) 55%, #6b4690);
+  box-shadow: 0 3px 0 var(--plum-dark), 0 6px 14px rgba(85, 56, 115, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  text-shadow: 0 1px 0 rgba(60, 30, 80, 0.35);
+}
+button.primary:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--plum-dark), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+button:disabled {
+  opacity: 0.5;
+}
+
+/* ---------- Cartes et fiches ---------- */
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(6px);
+}
+.card h2,
+.tb-sheet h3,
+.sheet h2,
+.sheet h3 {
+  font: 700 18px Fredoka, sans-serif;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.row {
+  border-top: 1px solid var(--line);
+}
+.sheet .close,
+.tb-sheet .close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 15px;
+  background: #f3e9f1;
+  border: 0;
+  box-shadow: none;
+}
+.bar {
+  height: 12px;
+  background: #efe4ec;
+  box-shadow: inset 0 1px 2px rgba(74, 53, 82, 0.18);
+}
+.bar-fill {
+  border-radius: 99px;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* ---------- Barre du haut : pastilles avec icône ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 15px Fredoka, sans-serif;
+  padding: 4px 12px 4px 4px;
+  background: var(--card);
+  border: 2px solid #fff;
+  box-shadow: 0 4px 12px rgba(74, 53, 82, 0.16);
+}
+.pill .ico {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 15px;
+  font-style: normal;
+}
+#counter .ico { background: #d8f1e6; }
+#packs .ico { background: #fbdbe6; }
+#coins { background: linear-gradient(180deg, #fff6d8, #ffe9a8); border-color: #fff4cf; color: #6b4612; }
+#coins .ico { background: #ffd56a; box-shadow: inset 0 -2px 0 rgba(150, 90, 10, 0.25); }
+
+/* ---------- Onglets ---------- */
+#tabs {
+  background: var(--card);
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -6px 22px rgba(74, 53, 82, 0.14);
+  border-top: 2px solid #fff;
+  padding: 0 6px;
+}
+#tabs button {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+#tabs button:active:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+}
+#tabs button .ico {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 30px;
+  border-radius: 15px;
+  transition: background 0.2s, transform 0.2s;
+}
+#tabs button.on {
+  color: var(--plum);
+  font-weight: 700;
+}
+#tabs button.on .ico {
+  background: linear-gradient(180deg, #f1e4fb, #e5d2f6);
+  box-shadow: inset 0 -2px 0 rgba(122, 82, 160, 0.18);
+  transform: translateY(-1px);
+}
+#tabs button[data-badge]:not([data-badge=''])::after {
+  background: linear-gradient(180deg, #ff8f6b, #f2605a);
+  border: 2px solid #fff;
+  box-shadow: 0 2px 4px rgba(200, 60, 50, 0.3);
+  top: 2px;
+}
+
+/* ---------- Messages en haut (boutique) ---------- */
+body.tycoon[data-tab='shop'] #hint {
+  background: rgba(74, 53, 82, 0.9);
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 8px 20px rgba(74, 53, 82, 0.3);
+  padding: 8px 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  border-radius: 18px;
+  text-align: center;
+}
+
+/* ---------- Panneau de la boutique ---------- */
+.tycoon-bar {
+  padding: 10px 12px 12px;
+  gap: 10px;
+}
+.tb-rep {
+  min-width: 70px;
+  padding: 6px 4px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fff7df, #ffefc6);
+  box-shadow: inset 0 -2px 0 rgba(185, 120, 29, 0.15);
+}
+.tb-stars {
+  font-size: 14px;
+  color: #f2a91c;
+  text-shadow: 0 1px 0 rgba(150, 90, 10, 0.25);
+}
+.tb-rep-n {
+  font: 700 15px Fredoka, sans-serif;
+  color: #6b4612;
+}
+.tb-stock .bar {
+  height: 12px;
+  margin: 4px 0 3px;
+}
+.tb-fill {
+  background: linear-gradient(90deg, #8fdcb0, var(--mint));
+}
+button.tb-restock {
+  border: 0;
+  color: #5a3a0c;
+  background: linear-gradient(180deg, #ffe08a, var(--gold) 55%, #eaa92e);
+  box-shadow: 0 3px 0 var(--gold-dark), 0 6px 14px rgba(185, 120, 29, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  font-weight: 700;
+  padding: 10px 14px;
+}
+button.tb-restock:disabled {
+  opacity: 0.55;
+  filter: grayscale(0.3);
+}
+button.tb-restock.urgent {
+  color: #fff;
+  background: linear-gradient(180deg, #f2786b, #d9463a);
+  box-shadow: 0 3px 0 #9e2c22, 0 6px 14px rgba(200, 60, 50, 0.35);
+}
+/* Prix : un sélecteur segmenté, le choix glisse sur un rail */
+.tb-prices {
+  gap: 0;
+  padding: 3px;
+  border-radius: 999px;
+  background: #efe4ec;
+  box-shadow: inset 0 1px 3px rgba(74, 53, 82, 0.15);
+}
+.tb-price {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  min-height: 38px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.tb-price:active:not(:disabled) {
+  box-shadow: none;
+}
+.tb-price.on {
+  background: #fff;
+  color: var(--plum);
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(74, 53, 82, 0.2);
+}
+.tb-more {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 18px;
+  flex: none;
+}
+/* Menu ☰ : une liste propre */
+.tb-menu {
+  padding: 8px;
+  gap: 4px;
+  width: 250px;
+}
+.tb-menu button {
+  border: 0;
+  box-shadow: none;
+  background: none;
+  border-radius: 14px;
+  padding: 11px 12px;
+  margin: 0;
+  font-weight: 600;
+}
+.tb-menu button:hover,
+.tb-menu button:active {
+  background: #f6edf4;
+}
+/* Fiches de la boutique */
+.tb-sheet {
+  padding: 14px 14px 12px;
+}
+.tb-sheet h3 {
+  margin: 0 0 6px;
+  padding-right: 40px;
+}
+.tb-sheet .row {
+  padding: 10px 0;
+}
+/* Catalogue d'aménagement */
+.tb-cat {
+  background: #fff;
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 0 rgba(74, 53, 82, 0.08);
+  border-radius: 16px;
+  padding: 8px 4px;
+}
+.tb-cat-ico {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: #f4ebf6;
+  margin-bottom: 2px;
+}
+.tb-cat-cost {
+  color: #6b4612;
+}
+.swatch {
+  background: #fff;
+  border: 1px solid var(--line);
+}
+.swatch.on {
+  outline: 3px solid var(--plum);
+}
+
+/* ---------- Fenêtres (absence, etc.) ---------- */
+.modal {
+  background: rgba(50, 32, 64, 0.5);
+  backdrop-filter: blur(3px);
+}
+.modal .card {
+  padding: 22px 20px 18px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* ---------- Badges de récap ---------- */
+.badge {
+  border: 2px solid #fff;
+  box-shadow: 0 3px 8px rgba(74, 53, 82, 0.22);
+}

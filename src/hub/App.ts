@@ -117,8 +117,8 @@ export class App {
   /** Compteurs du haut : pièces, boosters, collection. */
   hud() {
     const e = this.game.economy;
-    document.getElementById('coins')!.textContent = `🪙 ${fmt(e.coins)}`;
-    document.getElementById('packs')!.textContent = `🎴 ${e.packs.standard + e.packs.premium}${e.packs.premium ? ` (${e.packs.premium}✦)` : ''}`;
+    document.getElementById('coins')!.innerHTML = `<i class="ico">🪙</i>${fmt(e.coins)}`;
+    document.getElementById('packs')!.innerHTML = `<i class="ico">🎴</i>${e.packs.standard + e.packs.premium}${e.packs.premium ? ` (${e.packs.premium}✦)` : ''}`;
     ui.counter(this.game.collection.owned, SET_SIZE);
     const openBtn = this.tabButtons.get('open');
     if (openBtn) openBtn.dataset.badge = String(e.packs.standard + e.packs.premium || '');

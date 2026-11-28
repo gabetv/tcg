@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import './theme.css';
 import { CONFIG, asset } from './config';
 import { CardMesh } from './card/CardMesh';
 import { CATALOG } from './game/catalog';

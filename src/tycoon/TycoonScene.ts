@@ -217,6 +217,10 @@ export class TycoonScene extends THREE.Group {
   private readonly hairGeo = new THREE.SphereGeometry(0.19, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
   private readonly tuftGeo = new THREE.ConeGeometry(0.05, 0.12, 8);
   private readonly cheekMat = new THREE.MeshBasicMaterial({ color: 0xff9fb0 });
+  private readonly eyeBigGeo = new THREE.SphereGeometry(0.03, 10, 8);
+  private readonly glintGeo = new THREE.SphereGeometry(0.009, 6, 4);
+  private readonly glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  private readonly smileGeo = new THREE.TorusGeometry(0.035, 0.008, 6, 12, Math.PI);
   private roomSize = '';
   private readonly mats = new Map<number, THREE.MeshStandardMaterial>();
   private tapStart: { x: number; y: number } | null = null;
@@ -244,6 +248,12 @@ export class TycoonScene extends THREE.Group {
     this.selection.visible = false;
     this.ghost.visible = false;
     this.world.add(this.room, this.furn, this.overlay, this.selection, this.ghost);
+    // Lumière chaude venue d'en haut à gauche (seulement quand la boutique est affichée : la lumière suit le groupe)
+    const key = new THREE.DirectionalLight(0xfff0dc, 0.4);
+    key.position.set(-3, 9, 5);
+    const fill = new THREE.DirectionalLight(0xdfe6ff, 0.18);
+    fill.position.set(6, 4, -4);
+    this.yaw.add(key, key.target, fill, fill.target);
     this.setLayout(grid);
     this.floaters = document.createElement('div');
     this.floaters.className = 'floaters';
@@ -549,11 +559,19 @@ export class TycoonScene extends THREE.Group {
     body.position.y = 0.3;
     const head = new THREE.Mesh(this.headGeo, skin);
     head.position.y = 0.64;
+    // Visage : grands yeux avec un reflet, petit sourire
     for (const x of [-0.065, 0.065]) {
-      const eye = new THREE.Mesh(this.eyeGeo, this.eyeMat);
-      eye.position.set(x, 0.67, 0.165);
-      bob.add(eye);
+      const eye = new THREE.Mesh(this.eyeBigGeo, this.eyeMat);
+      eye.position.set(x, 0.67, 0.162);
+      eye.scale.set(1, 1.25, 0.6);
+      const glint = new THREE.Mesh(this.glintGeo, this.glintMat);
+      glint.position.set(x + 0.01, 0.685, 0.18);
+      bob.add(eye, glint);
     }
+    const smile = new THREE.Mesh(this.smileGeo, this.eyeMat);
+    smile.position.set(0, 0.615, 0.168);
+    smile.rotation.z = Math.PI;
+    bob.add(smile);
     bob.add(body, head);
     if (kind === 'client') {
       // Cheveux : une calotte de couleur, parfois une petite houppe

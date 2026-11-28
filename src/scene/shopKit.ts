@@ -25,7 +25,7 @@ export function woodTexture(base: string, grain: string) {
     ctx.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 70; i++) {
       ctx.strokeStyle = grain;
-      ctx.globalAlpha = 0.08 + Math.random() * 0.18;
+      ctx.globalAlpha = 0.12 + Math.random() * 0.24;
       ctx.lineWidth = 1 + Math.random() * 2.5;
       ctx.beginPath();
       let x = Math.random() * 256;
@@ -65,10 +65,18 @@ export function marbleTexture() {
   });
 }
 
+/** Bois : la texture se répète (grain plus fin, lisible même sur les grandes planches). */
+function wood(base: string, grain: string, roughness: number) {
+  const map = woodTexture(base, grain);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2, 2);
+  return new THREE.MeshStandardMaterial({ map, roughness });
+}
+
 function makeKit() {
   return {
-    woodLight: new THREE.MeshStandardMaterial({ map: woodTexture('#ecccb4', '#a9805f'), roughness: 0.62 }),
-    woodDeep: new THREE.MeshStandardMaterial({ map: woodTexture('#c99a80', '#7f5a45'), roughness: 0.6 }),
+    woodLight: wood('#ecccb4', '#9c7150', 0.62),
+    woodDeep: wood('#c99a80', '#6f4c38', 0.6),
     crateWood: new THREE.MeshStandardMaterial({ map: woodTexture('#dcb68e', '#9c7350'), roughness: 0.82 }),
     crateDark: new THREE.MeshStandardMaterial({ map: woodTexture('#b48a62', '#6f4f36'), roughness: 0.8 }),
     gold: new THREE.MeshStandardMaterial({ color: 0xe6b54a, metalness: 0.9, roughness: 0.28 }),

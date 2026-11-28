@@ -14,7 +14,7 @@ export const ui = {
     $('hint').textContent = text;
   },
   counter(owned: number, total: number) {
-    $('counter').textContent = `📒 ${owned}/${total}`;
+    $('counter').innerHTML = `<i class="ico">📒</i>${owned}/${total}`;
   },
   actions(list: Action[]) {
     $('actions').replaceChildren(

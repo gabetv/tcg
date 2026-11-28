@@ -287,6 +287,15 @@ Planches : `refs/planches/v3-phase4-tour1.jpg`, `v3-phase4-corrige.jpg`. Critiqu
 **Les critiques n'ont jamais dit oui sur le rendu final.** Ce qui reste : formes simples (boîtes arrondies, capsules) qui lisent « jouet » ; une vraie passe d'art passerait par des modèles faits à part (Blender, GLB) pour les clients et les meubles héros.
 Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 utilisés : **10 / 10**
 
+### Interface et finitions ✅ (sans critique : les 10 + 10 agents Haiku sont utilisés)
+- **Thème commun** (`src/theme.css`, chargé après les styles de base) : crème + prune + or, cartes à liseré blanc et ombre douce, boutons en relief (prune pour l'action principale, appui qui s'enfonce), barres de progression creusées
+- **Barre du haut** : pastilles à icône ronde colorée (collection menthe, boosters rose, pièces dorées)
+- **Onglets** : barre arrondie, onglet actif sur fond lavande, pastille de nombre bordée de blanc
+- **Boutique** : réputation dans un bloc doré, réserve en jauge épaisse, **Réassort doré** (rouge quand la réserve est basse), prix en **sélecteur à curseur**, boutons ronds 🛠️ et ☰, menu ☰ en liste, messages en bulle prune, catalogue d'aménagement en cartes blanches à icône
+- **3D** : bois au grain plus fin et plus visible, visages des personnages (grands yeux à reflet, sourire), lumière chaude venue d'en haut à gauche (seulement dans la boutique)
+- Vérifié au format téléphone : boutique, Aménager, menu, retour d'absence, ouverture, classeur, arène ; 60 fps, aucune erreur ; 88 tests et build OK
+- Planche : `refs/planches/ui-theme.jpg`
+
 ## Suite
 - **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués
 - Performances sur un vrai téléphone (nombre de meubles et de clients au maximum)
