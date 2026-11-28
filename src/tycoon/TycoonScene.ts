@@ -625,9 +625,10 @@ export class TycoonScene extends THREE.Group {
     const diag = (w + d) / Math.SQRT2;
     const { top, bottom } = this.freeArea();
     const ppu = this.stage.view.pxPerUnit;
-    this.fit = (this.stage.view.w * 0.98) / diag;
+    const roomH = diag * Math.sin(ELEV) + WALL_H * Math.cos(ELEV);
+    // La pièce entière tient dans la largeur ET dans la hauteur libre (écran d'ordinateur en paysage aussi)
+    this.fit = Math.min((this.stage.view.w * 0.98) / diag, (0.95 * (bottom - top)) / (ppu * roomH));
     if (!this.userZoomed) {
-      const roomH = diag * Math.sin(ELEV) + WALL_H * Math.cos(ELEV);
       const s = (0.78 * (bottom - top)) / (ppu * roomH);
       this.zoom = THREE.MathUtils.clamp(s / this.fit, 0.9, 1.6);
     }
