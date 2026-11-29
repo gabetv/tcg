@@ -1,26 +1,31 @@
-// Économie des ventes (V3) : les clients achètent des articles en rayon, la réserve se vide,
-// on la remplit en payant le fournisseur. Pur et déterministe, comme economy.ts.
+// Économie des ventes (V4) : chaque rayon a son produit, son prix et son stock. Les clients achètent
+// dans les rayons ; on remplit un rayon en ouvrant un carton (on paie ce qui manque au fournisseur).
+// Pur et déterministe, comme economy.ts.
 //
-// Calibrage : au réglage de référence (prix normal, réputation stable), le revenu net des ventes
-// vaut celui de l'ancienne caisse (`incomePerSecond`) — tout l'équilibrage V2 reste valable.
-// La gestion déplace ce revenu : prix, réputation, ruptures de stock.
-import { incomePerSecond, registerCapSeconds, regenTickets, type EconomyState } from '../game/economy';
-import { attraction } from './layout';
+// Calibrage : au prix conseillé, des rayons de boosters rapportent net autant que l'ancienne caisse
+// (`incomePerSecond`) — tout l'équilibrage V2 reste valable. Les tables de prix ont été mesurées sur
+// la simulation des clients (V3) ; un prix libre est interpolé entre ces mesures.
+import { incomePerSecond, registerCapSeconds, regenTickets, type EconomyState, type GridItem, type ProductId } from '../game/economy';
+import { attraction, layoutOf } from './layout';
 import { noteSale, staffOf } from './staff';
 
 export const SALES = {
-  /** Ventes par seconde à popularité 1 et prix normal, mesurées sur la simulation des clients (tycoon.test). */
+  /** Ventes par seconde à popularité 1 et prix conseillé, mesurées sur la simulation des clients (tycoon.test). */
   ref: 0.3,
   /** Part du prix de vente payée au fournisseur. */
   costShare: 0.4,
+  /** Points de mesure du prix (× prix conseillé) … */
   prices: [0.8, 1, 1.25, 1.5],
-  priceLabels: ['Soldes −20 %', 'Normal', '+25 %', '+50 %'],
-  /** Effet du prix sur les ventes, mesuré sur la simulation (les soldes saturent un peu la file). */
+  /** … effet sur les ventes, mesuré (les soldes saturent un peu la file) … */
   buy: [1.13, 1, 0.77, 0.57],
-  /** Ce que la simulation applique à la chance d'achat pour obtenir `buy`. */
+  /** … ce que la simulation applique à la chance d'achat pour obtenir `buy` … */
   buyChance: [1.2, 1, 0.75, 0.5],
-  /** Réputation vers laquelle la boutique tend à chaque prix, rayons pleins (mesurée sur la simulation). */
+  /** … et réputation vers laquelle la boutique tend, rayons pleins. */
   steadyRep: [4.4, 3.9, 3.0, 2.6],
+  /** Prix libre : bornes et pas (× prix conseillé) */
+  priceMin: 0.6,
+  priceMax: 2,
+  priceStep: 0.1,
   /** … et rayons vides. */
   emptyRep: 1.8,
   /** Réputation perdue quand personne ne ramasse les papiers (hors ligne). */
@@ -30,78 +35,173 @@ export const SALES = {
   /** Poids d'une visite dans la réputation (moyenne glissante sur ~30 clients). */
   repStep: 0.035,
   startRep: 3.5,
-  /** Une nouvelle boutique démarre avec la réserve à moitié pleine. */
+  /** Une nouvelle boutique démarre avec des rayons à moitié pleins. */
   startStock: 0.5,
+  /** Nombre de rayons de la boutique de départ : leur contenance totale = ~4 h de ventes de référence. */
+  refRayons: 4,
+  /** Le magasinier ouvre un carton quand un rayon passe sous ce seuil. */
+  stockerAt: 0.25,
 };
 
-export type PriceLevel = 0 | 1 | 2 | 3;
+/**
+ * Produits d'un rayon. `price` : prix conseillé (× booster) ; `demand` : envie d'acheter ;
+ * `units` : articles par rayon (× boosters) ; `sat` : satisfaction en plus à l'achat.
+ * Revenu par visite ≈ price × demand : booster 1, coffret ~1,1, protège-cartes ~0,65 (mais clients ravis).
+ */
+export const PRODUCTS: Record<ProductId, { label: string; icon: string; price: number; demand: number; units: number; sat: number; desc: string }> = {
+  booster: { label: 'Boosters', icon: '🎴', price: 1, demand: 1, units: 1, sat: 0, desc: 'Le classique : un bon équilibre.' },
+  coffret: { label: 'Coffrets', icon: '🎁', price: 3, demand: 0.36, units: 0.5, sat: 0.3, desc: '3× plus chers, moins d’acheteurs : le rayon tient bien plus longtemps.' },
+  etuis: { label: 'Protège-cartes', icon: '🛡️', price: 0.5, demand: 1.3, units: 1.2, sat: 0.4, desc: 'Petit prix, beaucoup d’acheteurs, clients ravis… mais il se vide vite.' },
+};
+export const PRODUCT_IDS = Object.keys(PRODUCTS) as ProductId[];
 
 export interface SalesState {
-  /** Articles en réserve (les rayons se servent dedans). */
-  stock: number;
-  price: PriceLevel;
   /** Réputation, de 1 à 5 étoiles. */
   rep: number;
+  /** Anciennes sauvegardes (V3) : réserve globale et niveau de prix, répartis dans les rayons au chargement */
+  stock?: number;
+  price?: number;
+  /** Rayons déjà répartis (V4) : un rayon neuf arrive vide */
+  v4?: boolean;
 }
 
-/** Contenance de la réserve : ~4 h de ventes de référence (+4 h par niveau de coffre). */
-export const stockCap = (s: EconomyState) => Math.round(SALES.ref * registerCapSeconds(s));
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+/** Interpolation linéaire (prolongée aux bouts par la dernière pente). */
+function interp(xs: number[], ys: number[], x: number) {
+  let i = 0;
+  while (i < xs.length - 2 && x > xs[i + 1]) i++;
+  const t = (x - xs[i]) / (xs[i + 1] - xs[i]);
+  return ys[i] + t * (ys[i + 1] - ys[i]);
+}
+/** Chance d'achat appliquée par la simulation, au prix m (× conseillé). */
+export const buyChanceAt = (m: number) => clamp(interp(SALES.prices, SALES.buyChance, m), 0.05, 1.5);
+/** Ventes mesurées au prix m (pour l'absence). */
+export const buyAt = (m: number) => clamp(interp(SALES.prices, SALES.buy, m), 0.04, 1.35);
+export const steadyRepAt = (m: number) => clamp(interp(SALES.prices, SALES.steadyRep, m), 1.5, 4.8);
+/** Le prix vu par les clients : 0 = bon plan, 1 = normal, 2 = cher, 3 = très cher. */
+export const priceLevel = (m: number) => interp(SALES.prices, [0, 1, 2, 3], m);
+
+/** Les rayons de la boutique (meubles qui vendent). */
+export const rayons = (s: EconomyState) => layoutOf(s).items.filter((it) => it.kind === 'rayon');
+export const productOf = (it: GridItem) => PRODUCTS[it.product ?? 'booster'];
+
+/** Contenance d'un rayon (articles). */
+export const rayonCap = (s: EconomyState, it: GridItem) => Math.max(1, Math.round(((SALES.ref * registerCapSeconds(s)) / SALES.refRayons) * productOf(it).units));
 
 export function salesOf(s: EconomyState): SalesState {
-  if (!s.sales) s.sales = { stock: Math.round(stockCap(s) * SALES.startStock), price: 1, rep: SALES.startRep };
-  return s.sales;
+  if (!s.sales) s.sales = { rep: SALES.startRep };
+  const ss = s.sales;
+  const rs = rayons(s);
+  // Répartition (une fois) : l'ancienne réserve globale va dans les rayons, l'ancien prix devient celui de chaque rayon
+  if (!ss.v4) {
+    const caps = rs.map((r) => rayonCap(s, { ...r, product: 'booster' }));
+    const total = caps.reduce((a, b) => a + b, 0);
+    const legacy = ss.stock;
+    rs.forEach((r, i) => {
+      r.product ??= 'booster';
+      r.price ??= SALES.prices[ss.price ?? 1] ?? 1;
+      r.stock ??= legacy === undefined ? Math.round(caps[i] * SALES.startStock) : Math.min(caps[i], Math.round((legacy * caps[i]) / Math.max(1, total)));
+    });
+    delete ss.stock;
+    delete ss.price;
+    ss.v4 = true;
+  }
+  for (const r of rs) {
+    r.product ??= 'booster';
+    r.price ??= 1;
+    r.stock ??= 0;
+  }
+  return ss;
 }
 
 /** Multiplicateur d'affluence : 3,9 étoiles ≈ 1. */
 export const popularity = (rep: number) => 0.4 + 0.15 * rep;
 
 const basePrice = (s: EconomyState, owned: number) => incomePerSecond(s, owned) / (SALES.ref * (1 - SALES.costShare));
-export const unitPrice = (s: EconomyState, owned: number) => basePrice(s, owned) * SALES.prices[salesOf(s).price];
+/** Prix de vente d'un article de ce rayon. */
+export const unitPrice = (s: EconomyState, owned: number, it: GridItem) => basePrice(s, owned) * productOf(it).price * (it.price ?? 1);
+/** Prix conseillé (pour l'affichage du réglage). */
+export const advisedPrice = (s: EconomyState, owned: number, it: GridItem) => basePrice(s, owned) * productOf(it).price;
 /** Prix d'achat au fournisseur : le niveau du fournisseur fait baisser la facture. */
-export const unitCost = (s: EconomyState, owned: number) => basePrice(s, owned) * SALES.costShare * (1 - 0.05 * s.upgrades.supplier);
+export const unitCost = (s: EconomyState, owned: number, it: GridItem) => basePrice(s, owned) * SALES.costShare * productOf(it).price * (1 - 0.05 * s.upgrades.supplier);
 
 /** Affluence totale : réputation × attrait du plan (rayons, plantes). */
 export const crowd = (s: EconomyState) => popularity(salesOf(s).rep) * (s.grid ? attraction(s.grid) : 1);
 
-/** Ventes par seconde attendues (hors ligne). */
-export function salesRate(s: EconomyState) {
-  return SALES.ref * crowd(s) * SALES.buy[salesOf(s).price];
+/** Ventes par seconde d'un rayon (hors ligne : les clients se répartissent entre les rayons). */
+export function rayonRate(s: EconomyState, it: GridItem) {
+  const n = Math.max(1, rayons(s).length);
+  return (SALES.ref * crowd(s) * buyAt(it.price ?? 1) * productOf(it).demand) / n;
 }
 
-/** Durée de vente qu'il reste en réserve (s). */
-export const stockSeconds = (s: EconomyState) => salesOf(s).stock / Math.max(1e-6, salesRate(s));
-
-export function restockCost(s: EconomyState, owned: number) {
-  const ss = salesOf(s);
-  return Math.ceil(Math.max(0, stockCap(s) - ss.stock) * unitCost(s, owned));
+/** Durée de vente qu'il reste dans un rayon (s). */
+export const stockSeconds = (s: EconomyState, it: GridItem) => (it.stock ?? 0) / Math.max(1e-6, rayonRate(s, it));
+/** Remplissage d'un rayon (0–1). */
+export const fillOf = (s: EconomyState, it: GridItem) => Math.min(1, (it.stock ?? 0) / rayonCap(s, it));
+/** Le rayon le plus vide (ou null s'il n'y en a pas). */
+export function emptiest(s: EconomyState) {
+  salesOf(s);
+  const rs = rayons(s);
+  return rs.length ? rs.reduce((a, b) => (fillOf(s, b) < fillOf(s, a) ? b : a)) : null;
 }
 
-/** Remplit la réserve autant que les pièces le permettent. Renvoie le nombre d'articles achetés. */
-export function restock(s: EconomyState, owned: number) {
-  const ss = salesOf(s);
-  const cost = unitCost(s, owned);
-  const n = Math.floor(Math.min(stockCap(s) - ss.stock, s.coins / cost));
+/** Ce que coûte un carton pour remplir ce rayon. */
+export const fillCost = (s: EconomyState, owned: number, it: GridItem) => Math.ceil(Math.max(0, rayonCap(s, it) - (it.stock ?? 0)) * unitCost(s, owned, it));
+export const fillAllCost = (s: EconomyState, owned: number) => rayons(s).reduce((a, r) => a + fillCost(s, owned, r), 0);
+
+/** Ouvre un carton dans ce rayon : le remplit autant que les pièces le permettent. Renvoie le nombre d'articles posés. */
+export function fillRayon(s: EconomyState, owned: number, it: GridItem) {
+  salesOf(s);
+  const cost = unitCost(s, owned, it);
+  const n = Math.floor(Math.min(rayonCap(s, it) - (it.stock ?? 0), s.coins / cost));
   if (n < 1) return 0;
   s.coins -= n * cost;
-  ss.stock += n;
+  it.stock = (it.stock ?? 0) + n;
   return n;
 }
 
-export function setPrice(s: EconomyState, p: PriceLevel) {
-  salesOf(s).price = p;
+/** Remplit tous les rayons, les plus vides d'abord. */
+export function fillAll(s: EconomyState, owned: number) {
+  salesOf(s);
+  return [...rayons(s)].sort((a, b) => fillOf(s, a) - fillOf(s, b)).reduce((a, r) => a + fillRayon(s, owned, r), 0);
 }
 
-/** Un client décide d'acheter : il prend un article en rayon (faux si rupture). */
-export function takeStock(s: EconomyState) {
-  const ss = salesOf(s);
-  if (ss.stock < 1) return false;
-  ss.stock -= 1;
-  return true;
+/** Change le produit d'un rayon : ce qui restait est repris au prix d'achat. */
+export function setProduct(s: EconomyState, owned: number, it: GridItem, p: ProductId) {
+  if ((it.product ?? 'booster') === p) return 0;
+  const refund = Math.floor((it.stock ?? 0) * unitCost(s, owned, it));
+  s.coins += refund;
+  it.product = p;
+  it.stock = 0;
+  it.price = 1;
+  return refund;
+}
+
+/** Règle le prix d'un rayon (× prix conseillé), au pas de 10 %. */
+export function setRayonPrice(it: GridItem, m: number) {
+  it.price = Math.round(clamp(m, SALES.priceMin, SALES.priceMax) / SALES.priceStep) * SALES.priceStep;
+  it.price = Math.round(it.price * 100) / 100;
+}
+
+/** Le rayon où un client se sert : celui qu'il regarde, ou (devant une vitrine) le mieux garni. */
+export function rayonFor(s: EconomyState, fixtureId?: string): GridItem | null {
+  salesOf(s);
+  const rs = rayons(s);
+  return rs.find((r) => r.id === fixtureId) ?? (rs.length ? rs.reduce((a, b) => (fillOf(s, b) > fillOf(s, a) ? b : a)) : null);
+}
+
+/** Un client décide d'acheter : il prend un article (id du rayon) ; null = rupture. */
+export function takeStock(s: EconomyState, fixtureId?: string): string | null {
+  const r = rayonFor(s, fixtureId);
+  if (!r || (r.stock ?? 0) < 1) return null;
+  r.stock = (r.stock ?? 0) - 1;
+  return r.id;
 }
 
 /** Il paie à la caisse : les pièces arrivent directement. */
-export function sellOne(s: EconomyState, owned: number) {
-  const v = unitPrice(s, owned);
+export function sellOne(s: EconomyState, owned: number, itemId?: string) {
+  const it = rayons(s).find((r) => r.id === itemId);
+  const v = it ? unitPrice(s, owned, it) : basePrice(s, owned);
   s.coins += v;
   return v;
 }
@@ -115,48 +215,53 @@ export function noteVisit(s: EconomyState, sat: number) {
 const drift = (rep: number, target: number, seconds: number) => target + (rep - target) * 0.5 ** (seconds / SALES.repHalfLife);
 
 /**
- * Fait tourner la boutique jusqu'à `now` sans clients à l'écran (absence) :
- * ventes au rythme attendu jusqu'à épuisement de la réserve, puis plus rien.
+ * Fait tourner la boutique jusqu'à `now` sans clients à l'écran (absence) : chaque rayon vend à son
+ * rythme jusqu'à être vide ; le magasinier ouvre un carton à chaque rupture, tant qu'il y a des pièces.
  */
 export function accrueSales(s: EconomyState, owned: number, now: number) {
   const seconds = Math.max(0, (now - s.lastTick) / 1000);
   const ss = salesOf(s);
   const staff = staffOf(s);
-  const price = unitPrice(s, owned);
-  // Sans agent d'entretien, les papiers s'accumulent : la réputation tend un peu plus bas
-  const steady = SALES.steadyRep[ss.price] - (staff.cleaner ? 0 : SALES.litterRep);
-  let left = seconds;
+  const rs = rayons(s);
   let sold = 0;
+  let gained = 0;
   let restocked = 0;
-  // Le magasinier relance le réassort à chaque rupture, tant qu'il y a des pièces (20 fois au plus)
-  for (let round = 0; round < 20 && left > 0; round++) {
-    const rate = salesRate(s);
-    const n = Math.floor(Math.min(ss.stock, rate * left));
-    const t = rate > 0 ? Math.min(left, n / rate) : left;
-    sold += n;
-    ss.stock -= n;
-    s.coins += n * price;
-    ss.rep = drift(ss.rep, steady, t);
-    left -= t;
-    if (left <= 0 || !staff.stocker) break;
-    const got = restock(s, owned);
-    if (got < 1) break;
-    restocked += got;
+  let allEmpty = rs.length ? seconds : 0;
+  for (const r of rs) {
+    const rate = rayonRate(s, r);
+    const price = unitPrice(s, owned, r);
+    let left = seconds;
+    for (let round = 0; round < 20 && left > 0; round++) {
+      const n = Math.floor(Math.min(r.stock ?? 0, rate * left));
+      const t = rate > 0 ? Math.min(left, n / rate) : left;
+      sold += n;
+      gained += n * price;
+      r.stock = (r.stock ?? 0) - n;
+      s.coins += n * price;
+      left -= t;
+      if (left <= 0 || !staff.stocker) break;
+      const got = fillRayon(s, owned, r);
+      if (got < 1) break;
+      restocked += got;
+    }
+    allEmpty = Math.min(allEmpty, (r.stock ?? 0) < 1 ? left : 0);
   }
-  const empty = ss.stock < 1 ? left : 0;
-  if (empty > 0) ss.rep = drift(ss.rep, SALES.emptyRep, empty);
-  const gained = sold * price;
+  // Réputation : vers ce que valent les prix (moins les papiers sans agent d'entretien), puis vers le bas si tout était vide
+  const avgPrice = rs.length ? rs.reduce((a, r) => a + (r.price ?? 1), 0) / rs.length : 1;
+  const steady = steadyRepAt(avgPrice) - (staff.cleaner ? 0 : SALES.litterRep);
+  ss.rep = drift(ss.rep, steady, seconds - allEmpty);
+  if (allEmpty > 0) ss.rep = drift(ss.rep, SALES.emptyRep, allEmpty);
   if (sold > 0) noteSale(s, now, gained, sold, true);
   s.lastTick = Math.max(s.lastTick, now);
   regenTickets(s, now);
-  return { gained, sold, seconds, emptySeconds: empty, restocked };
+  return { gained, sold, seconds, emptySeconds: allEmpty, restocked };
 }
 
-/** Magasinier en ligne : réserve sous 25 % → il commande (si les pièces suffisent). */
-export function autoRestock(s: EconomyState, owned: number) {
-  if (!staffOf(s).stocker) return 0;
-  const ss = salesOf(s);
-  return ss.stock < stockCap(s) * 0.25 ? restock(s, owned) : 0;
+/** Magasinier en ligne : un rayon sous 25 % → il ouvre un carton (si les pièces suffisent). Renvoie les rayons remplis. */
+export function autoRestock(s: EconomyState, owned: number): GridItem[] {
+  if (!staffOf(s).stocker) return [];
+  salesOf(s);
+  return rayons(s).filter((r) => fillOf(s, r) < SALES.stockerAt && fillRayon(s, owned, r) > 0);
 }
 
 /** En ligne, les ventes viennent des clients à l'écran : on avance seulement l'horloge. */

@@ -25,21 +25,32 @@ import {
   validateGrid,
 } from './layout';
 import {
+  PRODUCTS,
+  PRODUCT_IDS,
   SALES,
+  advisedPrice,
   autoRestock,
+  buyChanceAt,
   crowd,
+  emptiest,
+  fillAll,
+  fillAllCost,
+  fillCost,
+  fillOf,
+  fillRayon,
   noteVisit,
-  restock,
-  restockCost,
+  priceLevel,
+  productOf,
+  rayonCap,
+  rayonFor,
+  rayons,
   salesOf,
   sellOne,
-  setPrice,
-  stockCap,
+  setProduct,
+  setRayonPrice,
   stockSeconds,
   takeStock,
-  unitCost,
   unitPrice,
-  type PriceLevel,
 } from './sales';
 import { THOUGHTS, fmtCoins, type TapHit, type TycoonHooks, type TycoonScene } from './TycoonScene';
 import { SIM, type Thought } from './sim';
@@ -65,12 +76,14 @@ const RUSH_EVERY: [number, number] = [300, 480];
 const RUSH_SECONDS = 45;
 const COMPLAINTS: Thought[] = ['rupture', 'cher', 'file', 'sale'];
 
-const PRICE_HINTS = [
-  'Soldes : les clients adorent, la réputation monte… mais chaque vente rapporte moins.',
-  'Prix normal : l’équilibre.',
-  '+25 % : plus de pièces par vente, mais moins d’acheteurs et la réputation baisse doucement.',
-  '+50 % : beaucoup de clients repartent les mains vides, la réputation chute.',
+/** Ce que les clients pensent d'un prix (niveau 0 = bon plan … 3 = très cher). */
+const FACES = [
+  { at: 0.5, icon: '😍', text: 'Bon plan : ils adorent, la réputation monte' },
+  { at: 1.5, icon: '😊', text: 'Prix juste' },
+  { at: 2.5, icon: '😐', text: 'Cher : moins d’acheteurs, la réputation baisse' },
+  { at: 99, icon: '😠', text: 'Trop cher : ils repartent les mains vides' },
 ];
+const faceOf = (m: number) => FACES.find((f) => priceLevel(m) < f.at)!;
 
 /** Ordre du catalogue d'aménagement. */
 const CATALOG_KINDS: GridKind[] = ['rayon', 'cabinet', 'stand', 'shelf', 'plante'];
@@ -93,7 +106,11 @@ export class TycoonPanel {
   private readonly stockPct = el('strong');
   private readonly fill = el('div', { class: 'bar-fill tb-fill' });
   private readonly restockBtn = el('button', { class: 'primary tb-restock', onClick: () => this.restock() });
-  private readonly prices: HTMLButtonElement[];
+  /** Fiche rayon ouverte, et ses parties qui bougent */
+  private rayonOpen: string | null = null;
+  private rayonRefs: { fill: HTMLElement; txt: HTMLElement; btn: HTMLButtonElement } | null = null;
+  /** Le prochain paiement a été encaissé à la main : petit pourboire */
+  private tipNext = false;
   private readonly menu = el('div', { class: 'tb-menu card' });
   /** Fiche du bas (cartes d'un meuble) */
   private readonly sheet = el('div', { class: 'tb-sheet card' });
@@ -128,9 +145,6 @@ export class TycoonPanel {
     migrateClassic(this.eco);
     validateGrid(this.eco);
 
-    this.prices = SALES.priceLabels.map((label, i) =>
-      el('button', { class: 'tb-price', text: i === 0 ? '−20 %' : label, onClick: () => this.price(i as PriceLevel) }),
-    );
     this.menu.hidden = true;
     this.sheet.hidden = true;
     this.editBox.hidden = true;
@@ -169,7 +183,7 @@ export class TycoonPanel {
         el(
           'div',
           { class: 'tb-stock' },
-          el('div', {}, el('span', { text: 'Réserve ' }), this.stockPct),
+          el('div', {}, el('span', { text: 'Rayons ' }), this.stockPct),
           el('div', { class: 'bar' }, this.fill),
           this.stockTxt,
         ),
@@ -178,8 +192,7 @@ export class TycoonPanel {
       el(
         'div',
         { class: 'tb-row' },
-        el('span', { class: 'small muted', text: 'Prix' }),
-        el('div', { class: 'tb-prices' }, ...this.prices),
+        el('span', { class: 'small muted tb-tip', text: '👆 Touche un rayon : produit, prix, carton' }),
         el('button', { class: 'tb-more', text: '🛠️', title: 'Aménager la boutique', onClick: () => this.setEditing(true) }),
         el('button', { class: 'tb-more', text: '☰', title: 'Achats et améliorations', onClick: () => (this.menu.hidden = !this.menu.hidden) }),
       ),
@@ -228,11 +241,26 @@ export class TycoonPanel {
       this.say('🃏 Un collectionneur (couronne dorée) veut te parler : touche-le !', 7000);
     },
     cleaned: () => this.say('🧹 Papier ramassé'),
-    price: () => salesOf(this.eco).price,
-    buyMult: () => SALES.buyChance[salesOf(this.eco).price],
-    takeStock: () => takeStock(this.eco),
-    sell: () => {
-      const v = sellOne(this.eco, this.owned);
+    price: (id) => priceLevel(rayonFor(this.eco, id)?.price ?? 1),
+    buyMult: (id) => {
+      const r = rayonFor(this.eco, id);
+      return r ? buyChanceAt(r.price ?? 1) * productOf(r).demand : 1;
+    },
+    takeStock: (id) => takeStock(this.eco, id),
+    paidSat: (item) => {
+      const r = rayons(this.eco).find((x) => x.id === item);
+      return r ? productOf(r).sat : 0;
+    },
+    sell: (item) => {
+      let v = sellOne(this.eco, this.owned, item);
+      if (this.tipNext) {
+        // Encaissé à la main : le client laisse un pourboire
+        this.tipNext = false;
+        const tip = v * 0.15;
+        this.eco.coins += tip;
+        v += tip;
+        this.say(`🤝 Encaissé à la main · pourboire +🪙 ${fmtCoins(tip)}`, 2500);
+      }
       noteSale(this.eco, Date.now(), v);
       this.onChange();
       return v;
@@ -241,7 +269,10 @@ export class TycoonPanel {
       noteVisit(this.eco, sat);
       noteVisitor(this.eco, Date.now(), sat);
     },
-    stockRatio: () => salesOf(this.eco).stock / Math.max(1, stockCap(this.eco)),
+    rayonInfo: (id) => {
+      const r = rayons(this.eco).find((x) => x.id === id);
+      return r ? { fill: fillOf(this.eco, r), tag: `${productOf(r).icon} ${fmtCoins(unitPrice(this.eco, this.owned, r))}` } : null;
+    },
     thought: (kind) => this.thought(kind),
     tap: (hit) => this.tap(hit),
     cardFace: (num) => this.game.miniFace(num).face,
@@ -258,7 +289,7 @@ export class TycoonPanel {
     const st = staffOf(this.eco);
     const advice =
       kind === 'rupture'
-        ? 'touche « Réassort » en bas'
+        ? 'touche le rayon vide (⚠️) puis « Ouvrir un carton »'
         : kind === 'file'
           ? st.cashier < 3
             ? `${st.cashier ? 'forme' : 'embauche'} un vendeur (☰ › Personnel)`
@@ -281,8 +312,12 @@ export class TycoonPanel {
     if (this.editing) return this.tapEditing(hit);
     if (hit.customerId !== undefined) return this.openOffer(hit.customerId);
     if (hit.litter) return this.scene?.cleanLitter(hit.litter);
-    if (hit.kind === 'shelf') gsap.fromTo(this.restockBtn, { scale: 1.12 }, { scale: 1, duration: 0.4, ease: 'back.out(3)' });
-    else if (hit.kind === 'counter') this.shop.touch('counter');
+    if (hit.kind === 'shelf' && hit.itemId) this.openRayon(hit.itemId);
+    else if (hit.kind === 'counter') {
+      // Quelqu'un paie : on encaisse à la main (plus vite, avec un pourboire) ; sinon, le comptoir
+      if (this.scene?.sim.serveNow()) this.tipNext = true;
+      else this.shop.touch('counter');
+    }
     else if (hit.itemId && hit.kind === 'showcase') this.openCards(hit.itemId);
   }
 
@@ -302,17 +337,114 @@ export class TycoonPanel {
   }
 
   // ---------- Réserve et prix ----------
+  /** Ouvre un carton dans chaque rayon qui en a besoin (les plus vides d'abord). */
   private restock() {
-    const n = restock(this.eco, this.owned);
-    if (n < 1) return;
+    const before = new Map(rayons(this.eco).map((r) => [r.id, r.stock ?? 0]));
+    const n = fillAll(this.eco, this.owned);
+    if (n < 1) return this.say('✋ Pas assez de pièces pour un carton');
+    for (const r of rayons(this.eco)) if ((r.stock ?? 0) > (before.get(r.id) ?? 0)) this.scene?.unbox(r.id, fillOf(this.eco, r));
     gsap.fromTo(this.fill, { filter: 'brightness(1.6)' }, { filter: 'brightness(1)', duration: 0.6 });
-    this.say(`🚚 ${fmt(n)} articles livrés en rayon`);
+    this.say(`📦 Cartons ouverts : ${fmt(n)} articles en rayon`);
     this.changed();
   }
 
-  private price(p: PriceLevel) {
-    setPrice(this.eco, p);
-    this.say(`${PRICE_HINTS[p]} (🪙 ${fmtCoins(unitPrice(this.eco, this.owned))} l’article)`);
+  // ---------- Fiche d'un rayon : produit, prix, carton ----------
+  private openRayon(id: string) {
+    const it = rayons(this.eco).find((r) => r.id === id);
+    if (!it) return;
+    salesOf(this.eco);
+    this.rayonOpen = id;
+    const num = rayons(this.eco).indexOf(it) + 1;
+    const P = productOf(it);
+    const m = it.price ?? 1;
+    const face = faceOf(m);
+    const buyers = Math.round(Math.min(95, SIM.buyChance * 100 * buyChanceAt(m) * P.demand));
+    const products = el(
+      'div',
+      { class: 'tb-prods' },
+      ...PRODUCT_IDS.map((pid) =>
+        el(
+          'button',
+          {
+            class: `tb-prod${(it.product ?? 'booster') === pid ? ' on' : ''}`,
+            onClick: () => {
+              if ((it.product ?? 'booster') === pid) return;
+              const back = setProduct(this.eco, this.owned, it, pid);
+              this.say(`${PRODUCTS[pid].icon} Rayon ${num} : ${PRODUCTS[pid].label}${back ? ` · le reste est repris +🪙 ${fmt(back)}` : ''} — ouvre un carton pour le garnir`);
+              this.scene?.setLayout(this.grid);
+              this.changed();
+              this.openRayon(id);
+            },
+          },
+          el('span', { class: 'tb-prod-ico', text: PRODUCTS[pid].icon }),
+          el('span', { text: PRODUCTS[pid].label }),
+        ),
+      ),
+    );
+    const step = (d: number) =>
+      el('button', {
+        class: 'tb-step',
+        text: d < 0 ? '−' : '+',
+        disabled: d < 0 ? m <= SALES.priceMin + 1e-6 : m >= SALES.priceMax - 1e-6,
+        onClick: () => {
+          setRayonPrice(it, m + d * SALES.priceStep);
+          this.changed();
+          this.openRayon(id);
+        },
+      });
+    const pct = Math.round((m - 1) * 100);
+    const fill = el('div', { class: 'bar-fill tb-fill' });
+    const txt = el('div', { class: 'small muted' });
+    const btn = el('button', { class: 'primary wide tb-carton', onClick: () => this.fillOne(id) }) as HTMLButtonElement;
+    this.rayonRefs = { fill, txt, btn };
+    this.showSheet([
+      el('h3', { text: `${P.icon} Rayon ${num} · ${P.label}` }),
+      products,
+      el('p', { class: 'small muted', text: P.desc }),
+      el(
+        'div',
+        { class: 'tb-price-row' },
+        step(-1),
+        el(
+          'div',
+          { class: 'tb-price-big' },
+          el('strong', { text: `🪙 ${fmtCoins(unitPrice(this.eco, this.owned, it))}` }),
+          el('span', { class: 'small muted', text: pct ? `${pct > 0 ? '+' : ''}${pct} % du prix conseillé (🪙 ${fmtCoins(advisedPrice(this.eco, this.owned, it))})` : 'prix conseillé' }),
+        ),
+        step(1),
+      ),
+      el('div', { class: 'tb-face' }, el('span', { class: 'tb-face-ico', text: face.icon }), el('span', { class: 'small', text: `${face.text} · ~${buyers} % des clients achètent` })),
+      el('div', { class: 'tb-rayon-stock' }, el('div', { class: 'bar' }, fill), txt),
+      btn,
+    ]);
+    this.renderRayonStock();
+  }
+
+  /** Parties de la fiche rayon qui bougent avec les ventes. */
+  private renderRayonStock() {
+    const it = this.rayonOpen ? rayons(this.eco).find((r) => r.id === this.rayonOpen) : undefined;
+    if (!it || !this.rayonRefs || this.sheet.hidden) {
+      this.rayonOpen = null;
+      return;
+    }
+    const f = fillOf(this.eco, it);
+    this.rayonRefs.fill.style.width = `${Math.round(f * 100)}%`;
+    this.rayonRefs.fill.classList.toggle('low', f < 0.25);
+    this.rayonRefs.txt.textContent = `${fmt(it.stock ?? 0)} / ${fmt(rayonCap(this.eco, it))} articles${(it.stock ?? 0) >= 1 ? ` · ${fmtDuration(stockSeconds(this.eco, it))} de ventes` : ' · rayon vide !'}`;
+    const cost = fillCost(this.eco, this.owned, it);
+    const full = f >= 0.999;
+    this.rayonRefs.btn.textContent = full ? 'Rayon plein ✓' : `📦 Ouvrir un carton · 🪙 ${fmt(cost)}`;
+    this.rayonRefs.btn.disabled = full || this.eco.coins < 1;
+  }
+
+  /** Un carton pour ce rayon : on le voit s'ouvrir et les articles se ranger. */
+  private fillOne(id: string) {
+    const it = rayons(this.eco).find((r) => r.id === id);
+    if (!it) return;
+    const n = fillRayon(this.eco, this.owned, it);
+    if (n < 1) return this.say('✋ Pas assez de pièces pour ce carton');
+    this.scene?.unbox(id, fillOf(this.eco, it));
+    this.say(`📦 Carton ouvert : ${fmt(n)} ${productOf(it).label.toLowerCase()} en rayon`);
     this.changed();
   }
 
@@ -698,8 +830,10 @@ export class TycoonPanel {
   /** Mise à jour légère (4 fois par seconde). */
   tick() {
     // Le magasinier commande quand la réserve passe sous 25 %
-    if (autoRestock(this.eco, this.owned) > 0) {
-      this.say('📦 Le magasinier a refait le réassort');
+    const filled = autoRestock(this.eco, this.owned);
+    if (filled.length) {
+      for (const r of filled) this.scene?.unbox(r.id, fillOf(this.eco, r));
+      this.say(`📦 Le magasinier a ouvert ${filled.length > 1 ? `${filled.length} cartons` : 'un carton'}`);
       this.onChange();
     }
     // Affluence : de temps en temps, deux fois plus de clients pendant 45 s
@@ -719,19 +853,24 @@ export class TycoonPanel {
     const r = Math.round(ss.rep);
     this.stars.textContent = '★'.repeat(r) + '☆'.repeat(5 - r);
     this.repN.textContent = fmt1(ss.rep);
-    const cap = Math.max(1, stockCap(this.eco));
-    const ratio = ss.stock / cap;
-    this.stockPct.textContent = `${Math.round(ratio * 100)} %`;
-    this.fill.style.width = `${Math.min(100, ratio * 100)}%`;
-    this.fill.classList.toggle('low', ratio < 0.25);
-    this.stockTxt.textContent = ss.stock < 1 ? 'rayons vides !' : `${fmtDuration(stockSeconds(this.eco))} de ventes`;
-    this.stockTxt.classList.toggle('empty', ss.stock < 1);
-    const cost = restockCost(this.eco, this.owned);
-    const full = ss.stock >= cap - 0.5;
-    this.restockBtn.textContent = full ? 'Plein ✓' : `Réassort 🪙 ${fmt(cost)}`;
-    this.restockBtn.disabled = full || this.eco.coins < unitCost(this.eco, this.owned);
-    this.restockBtn.classList.toggle('urgent', !full && ratio < 0.25);
-    this.prices.forEach((b, i) => b.classList.toggle('on', i === ss.price));
+    // Rayons : remplissage moyen, et le plus vide (c'est lui qui compte)
+    const rs = rayons(this.eco);
+    const low = emptiest(this.eco);
+    const avg = rs.length ? rs.reduce((a, r) => a + fillOf(this.eco, r), 0) / rs.length : 0;
+    const lowFill = low ? fillOf(this.eco, low) : 0;
+    this.stockPct.textContent = `${Math.round(avg * 100)} %`;
+    this.fill.style.width = `${Math.min(100, avg * 100)}%`;
+    this.fill.classList.toggle('low', lowFill < 0.25);
+    const empties = rs.filter((r) => (r.stock ?? 0) < 1).length;
+    this.stockTxt.textContent = empties ? `${empties} rayon${empties > 1 ? 's' : ''} vide${empties > 1 ? 's' : ''} !` : low ? `le plus vide : ${fmtDuration(stockSeconds(this.eco, low))}` : '';
+    this.stockTxt.classList.toggle('empty', empties > 0);
+    const cost = fillAllCost(this.eco, this.owned);
+    const full = rs.every((r) => fillOf(this.eco, r) >= 0.999);
+    this.restockBtn.textContent = full ? 'Rayons pleins ✓' : `📦 Tout remplir
+🪙 ${fmt(cost)}`;
+    this.restockBtn.disabled = full || this.eco.coins < 1;
+    this.restockBtn.classList.toggle('urgent', !full && lowFill < 0.25);
+    this.renderRayonStock();
   }
 }
 

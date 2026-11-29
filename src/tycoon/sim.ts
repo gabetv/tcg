@@ -73,6 +73,8 @@ export interface Customer {
   sat: number;
   /** Le collectionneur : il n'achète pas, il attend qu'on lui parle */
   vip?: boolean;
+  /** Rayon d'où vient l'article acheté */
+  item?: string;
 }
 
 /** Ce que pense un client (bulle au-dessus de sa tête). */
@@ -82,12 +84,14 @@ export type Thought = 'rupture' | 'cher' | 'file' | 'content' | 'bonplan' | 'vit
 export interface SimHooks {
   /** Multiplicateur d'affluence (réputation). */
   popularity(): number;
-  /** Niveau de prix 0..3 (1 = normal). */
-  price(): number;
-  /** Multiplicateur de l'envie d'acheter selon le prix. */
-  buyMult(): number;
-  /** Prend un article en rayon ; faux = rupture. */
-  takeStock(): boolean;
+  /** Prix vu par les clients devant ce meuble (ou cet article) : 0 = bon plan, 1 = normal, 3 = très cher. */
+  price(id?: string): number;
+  /** Multiplicateur de l'envie d'acheter devant ce meuble (prix, produit). */
+  buyMult(id?: string): number;
+  /** Prend un article (devant ce meuble) : l'id du rayon servi, ou vrai ; faux / null = rupture. */
+  takeStock(id?: string): string | boolean | null;
+  /** Satisfaction en plus pour l'article acheté (produit). */
+  paidSat?(item?: string): number;
   /** Durée d'un paiement (s) : le vendeur la raccourcit. */
   payTime?(): number;
   /** Employés embauchés */
@@ -101,7 +105,7 @@ const NEUTRAL: SimHooks = { popularity: () => 1, price: () => 1, buyMult: () => 
 
 export type SimEvent =
   | { t: 'spawn'; id: number }
-  | { t: 'pay'; id: number; kind: FixtureKind; x: number; z: number }
+  | { t: 'pay'; id: number; kind: FixtureKind; x: number; z: number; item?: string }
   | { t: 'thought'; id: number; kind: Thought }
   | { t: 'gone'; id: number; sat: number; bought: boolean }
   | { t: 'litter'; x: number; z: number }
@@ -440,6 +444,14 @@ export class ShopSim {
     }
   }
 
+  /** Le joueur encaisse à la main : le paiement en cours se termine tout de suite. */
+  serveNow() {
+    const c = this.customers.find((x) => x.state === 'pay' && x.timer > 0.05);
+    if (!c) return false;
+    c.timer = 0;
+    return true;
+  }
+
   private say(c: Customer, kind: Thought, chance = 1) {
     if (this.rng() < chance) this.events.push({ t: 'thought', id: c.id, kind });
   }
@@ -507,18 +519,25 @@ export class ShopSim {
           c.sat += SIM.sat.showcase;
           this.say(c, 'vitrine', SIM.say.showcase);
         }
-        const price = this.hooks.price();
-        if (this.rng() < Math.min(0.95, SIM.buyChance * this.hooks.buyMult())) {
+        const fid = c.target?.id;
+        const price = this.hooks.price(fid);
+        if (this.rng() < Math.min(0.95, SIM.buyChance * this.hooks.buyMult(fid))) {
           // File pleine : il repart sans rien prendre ; rayon vide : rupture
           if (this.line.length >= this.map.queue.length) {
             c.sat += SIM.sat.lineFull;
             this.say(c, 'file');
             this.leave(c);
-          } else if (!this.hooks.takeStock()) {
-            c.sat += SIM.sat.rupture;
-            this.say(c, 'rupture');
-            this.leave(c);
-          } else this.joinLine(c);
+          } else {
+            const got = this.hooks.takeStock(fid);
+            if (!got) {
+              c.sat += SIM.sat.rupture;
+              this.say(c, 'rupture');
+              this.leave(c);
+            } else {
+              c.item = typeof got === 'string' ? got : undefined;
+              this.joinLine(c);
+            }
+          }
           break;
         }
         if (price >= 2 && this.rng() < 0.6) {
@@ -546,10 +565,10 @@ export class ShopSim {
       case 'pay':
         c.timer -= dt;
         if (c.timer > 0) break;
-        this.events.push({ t: 'pay', id: c.id, kind: c.target?.kind ?? 'shelf', x: c.x, z: c.z });
+        this.events.push({ t: 'pay', id: c.id, kind: c.target?.kind ?? 'shelf', x: c.x, z: c.z, item: c.item });
         {
-          const p = Math.min(3, Math.max(0, Math.round(this.hooks.price())));
-          c.sat += SIM.sat.paid[p];
+          const p = Math.min(3, Math.max(0, Math.round(this.hooks.price(c.item ?? c.target?.id))));
+          c.sat += SIM.sat.paid[p] + (this.hooks.paidSat?.(c.item) ?? 0);
           this.say(c, p === 0 ? 'bonplan' : p === 1 ? 'content' : 'cher', SIM.say.paid[p]);
         }
         this.line.shift();

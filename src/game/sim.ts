@@ -30,7 +30,7 @@ import {
   type UpgradeId,
 } from './economy';
 import { drawPack } from './packs';
-import { accrueSales, restock, salesOf } from '../tycoon/sales';
+import { accrueSales, fillAll, salesOf } from '../tycoon/sales';
 import { mulberry32 } from './rng';
 
 export interface Profile {
@@ -104,7 +104,7 @@ export function simulatePlayer(p: Profile, days: number, seed: number, mode: 'ca
       if (mode === 'ventes') {
         salesOf(s);
         const before = s.coins;
-        if (restock(s, c.owned) > 0) acted = true;
+        if (fillAll(s, c.owned) > 0) acted = true;
         earned.register -= before - s.coins;
       }
 

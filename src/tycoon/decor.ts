@@ -283,6 +283,91 @@ const packMats = PACK_COLORS.map((c) => {
   return [side, side, side, side, face, face];
 });
 
+/** Coffret : boîte violette à couvercle doré, médaillon et ruban. */
+function coffretArt(color: string) {
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 72;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, 72);
+  g.addColorStop(0, color);
+  g.addColorStop(1, '#3d2a5c');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 96, 72);
+  ctx.fillStyle = '#f6c24a';
+  ctx.fillRect(0, 0, 96, 10);
+  ctx.fillRect(44, 0, 8, 72);
+  ctx.fillStyle = '#fff8ef';
+  ctx.beginPath();
+  ctx.arc(48, 40, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#7cc68f';
+  ctx.beginPath();
+  ctx.ellipse(51, 32, 5, 2.5, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillRect(6, 14, 4, 52);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Protège-cartes : paquet transparent coloré, fenêtre qui laisse voir les étuis. */
+function etuisArt(color: string) {
+  const c = document.createElement('canvas');
+  c.width = 48;
+  c.height = 72;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 48, 72);
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  ctx.fillRect(6, 18, 36, 44);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  for (let y = 24; y < 60; y += 6) {
+    ctx.beginPath();
+    ctx.moveTo(8, y);
+    ctx.lineTo(40, y);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 4, 48, 8);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+interface Look {
+  geo: THREE.BufferGeometry;
+  mats: THREE.Material[][];
+  step: number;
+  h: number;
+  inset: number;
+  tilt: number;
+}
+const looks = new Map<string, Look>();
+/** Allure d'un produit en rayon (partagée par tous les rayons). */
+function productLook(p: NonNullable<GridItem['product']>): Look {
+  let l = looks.get(p);
+  if (l) return l;
+  const faced = (map: THREE.Texture, side: number, metal = 0.2) => {
+    const sm = new THREE.MeshStandardMaterial({ color: side, roughness: 0.4, metalness: metal });
+    const fm = new THREE.MeshStandardMaterial({ map, roughness: 0.35, metalness: metal });
+    return [sm, sm, sm, sm, fm, fm];
+  };
+  if (p === 'coffret') {
+    const cols = ['#8a63c9', '#c96398', '#5a8fd0'];
+    l = { geo: new THREE.BoxGeometry(0.3, 0.22, 0.14), mats: cols.map((c) => faced(coffretArt(c), new THREE.Color(c).getHex(), 0.1)), step: 0.36, h: 0.22, inset: 0.06, tilt: 0 };
+  } else if (p === 'etuis') {
+    const cols = ['#ff8fa8', '#7fc4ff', '#8fd6bb', '#ffd36b', '#b9a8ff'];
+    l = { geo: new THREE.BoxGeometry(0.1, 0.15, 0.025), mats: cols.map((c) => faced(etuisArt(c), new THREE.Color(c).getHex(), 0)), step: 0.14, h: 0.15, inset: 0.05, tilt: -0.08 };
+  } else {
+    l = { geo: packGeo, mats: packMats, step: 0.2, h: 0.24, inset: 0.04, tilt: -0.12 };
+  }
+  looks.set(p, l);
+  return l;
+}
+
 /** Carte exposée : sa face si on l'a, sinon un carton crème ; cadre doré fin. */
 function cardMesh(tex: THREE.Texture | null, w: number) {
   const k = shopKit();
@@ -302,7 +387,7 @@ export interface CraftOut {
 }
 
 /** Un meuble habillé, centré sur son emprise (posé sur y = 0). */
-export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { cards?: number[] }, cardFace: (n: number) => THREE.Texture | null, out: CraftOut) {
+export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { cards?: number[]; product?: GridItem['product'] }, cardFace: (n: number) => THREE.Texture | null, out: CraftOut) {
   const k = shopKit();
   const g = new THREE.Group();
   const cells = footprint(it);
@@ -334,14 +419,16 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
       add(new THREE.BoxGeometry(L - 0.06, 0.9, 0.06), k.woodLight, 0, 0.6, 0);
       for (const x of [-L / 2 + 0.04, L / 2 - 0.04]) add(rbox(0.07, 1.12, D, 0.02), k.woodDeep, x, 0.56, 0);
       add(rbox(L, 0.06, D + 0.04, 0.02), k.woodDeep, 0, 1.13, 0);
-      const perShelf = Math.round(L / 0.2);
+      // Chaque produit a son allure : sachets, coffrets (grosses boîtes), protège-cartes (petits paquets)
+      const look = productLook(it.product ?? 'booster');
+      const perShelf = Math.max(2, Math.round(L / look.step));
       for (const y of [0.42, 0.78]) {
         for (const side of [-1, 1]) {
           add(new THREE.BoxGeometry(L - 0.14, 0.035, D / 2 - 0.06), k.woodLight, 0, y, side * (D / 4));
           for (let i = 0; i < perShelf; i++) {
             const t = (i + 0.5) / perShelf - 0.5;
-            const p = add(packGeo, packMats[(i + (y > 0.5 ? 2 : 0) + (side > 0 ? 1 : 0) + it.x + it.z) % packMats.length], t * (L - 0.2), y + 0.14, side * (D / 4 + 0.04));
-            p.rotation.x = side * -0.12;
+            const p = add(look.geo, look.mats[(i + (y > 0.5 ? 2 : 0) + (side > 0 ? 1 : 0) + it.x + it.z) % look.mats.length], t * (L - 0.2), y + 0.02 + look.h / 2, side * (D / 4 + look.inset));
+            p.rotation.x = side * look.tilt;
             out.packs.push(p);
           }
         }

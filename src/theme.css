@@ -201,7 +201,14 @@ button.tb-restock {
   background: linear-gradient(180deg, #ffe08a, var(--gold) 55%, #eaa92e);
   box-shadow: 0 3px 0 var(--gold-dark), 0 6px 14px rgba(185, 120, 29, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5);
   font-weight: 700;
-  padding: 10px 14px;
+  padding: 6px 12px;
+  white-space: pre-line;
+  line-height: 1.2;
+  font-size: 14px;
+  flex: none;
+}
+.tb-stock {
+  min-width: 0;
 }
 button.tb-restock:disabled {
   opacity: 0.55;
@@ -312,6 +319,94 @@ button.tb-restock.urgent {
   padding: 22px 20px 18px;
   font-weight: 500;
   line-height: 1.4;
+}
+
+/* ---------- Barre : astuce, fiche rayon ---------- */
+.tb-tip {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+.tb-prods {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 4px 0 2px;
+}
+.tb-prod {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 16px;
+  font-size: 13px;
+  background: #fff;
+}
+.tb-prod-ico {
+  font-size: 22px;
+  line-height: 1.1;
+}
+.tb-prod.on {
+  background: linear-gradient(180deg, #f1e4fb, #e5d2f6);
+  color: var(--plum);
+  border: 2px solid var(--plum);
+  box-shadow: 0 2px 0 rgba(122, 82, 160, 0.25);
+}
+.tb-price-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+}
+button.tb-step {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 50%;
+  font: 700 24px Fredoka, sans-serif;
+  flex: none;
+}
+.tb-price-big {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  line-height: 1.2;
+}
+.tb-price-big strong {
+  font: 700 24px Fredoka, sans-serif;
+  color: #6b4612;
+}
+.tb-face {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: #f8f1f6;
+  margin-bottom: 8px;
+}
+.tb-face-ico {
+  font-size: 26px;
+}
+.tb-rayon-stock {
+  margin-bottom: 8px;
+}
+.tb-rayon-stock .bar {
+  margin-bottom: 4px;
+}
+.tb-fill.low {
+  background: linear-gradient(90deg, #ffb199, #f2605a);
+}
+button.tb-carton {
+  border: 0;
+  color: #5a3a0c;
+  background: linear-gradient(180deg, #ffe08a, var(--gold) 55%, #eaa92e);
+  box-shadow: 0 3px 0 var(--gold-dark), 0 6px 14px rgba(185, 120, 29, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  font-weight: 700;
+  padding: 12px;
 }
 
 /* ---------- Client suivi (vue rapprochée) ---------- */

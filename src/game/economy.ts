@@ -64,7 +64,7 @@ export interface EconomyState {
   /** Aménagement de la boutique : meubles posés, cartes exposées, décor. */
   shop: ShopLayout;
   /** V3 — boutique de gestion : réserve, prix, réputation (créé à la première visite). */
-  sales?: { stock: number; price: 0 | 1 | 2 | 3; rep: number };
+  sales?: { rep: number; stock?: number; price?: number; v4?: boolean };
   /** V3 — plan de la boutique de gestion : meubles posés sur la grille. */
   grid?: GridLayout;
   /** Quelle boutique est en service : 'tycoon' = la boutique de gestion (son plan compte pour les cartes exposées). */
@@ -103,7 +103,14 @@ export interface GridItem {
   cards: number[];
   /** Ce qu'il a coûté (on en rembourse la moitié) */
   paid: number;
+  /** Rayons (V4) : produit vendu, prix (× prix conseillé), articles en rayon */
+  product?: ProductId;
+  price?: number;
+  stock?: number;
 }
+
+/** Ce qu'un rayon peut vendre. */
+export type ProductId = 'booster' | 'coffret' | 'etuis';
 
 export interface GridLayout {
   w: number;
@@ -287,8 +294,11 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
   s.arena.ticketTick = Math.min(num(d.arena?.ticketTick, now), now);
   const sa = d.sales;
   if (sa && typeof sa === 'object') {
-    const p = Math.floor(num(sa.price, 1));
-    s.sales = { stock: Math.floor(num(sa.stock, 0)), price: (p <= 3 ? p : 1) as 0 | 1 | 2 | 3, rep: Math.min(5, Math.max(1, num(sa.rep, 3.5))) };
+    s.sales = { rep: Math.min(5, Math.max(1, num(sa.rep, 3.5))) };
+    // Anciennes sauvegardes (V3) : réserve et prix globaux, répartis dans les rayons par tycoon/sales
+    if (sa.stock !== undefined) s.sales.stock = Math.max(0, Math.floor(num(sa.stock, 0)));
+    if (sa.price !== undefined) s.sales.price = Math.min(3, Math.max(0, Math.floor(num(sa.price, 1))));
+    if (sa.v4 === true) s.sales.v4 = true;
   }
   if (d.mode === 'tycoon' || d.mode === 'classic') s.mode = d.mode;
   const st = d.staff;
@@ -323,6 +333,13 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
           z: Math.floor(num(it.z, 0)),
           rot: (it.rot === 1 ? 1 : 0) as 0 | 1,
           paid: num(it.paid, 0),
+          ...(it.kind === 'rayon'
+            ? {
+                product: (['booster', 'coffret', 'etuis'].includes(String(it.product)) ? it.product : 'booster') as ProductId,
+                ...(it.price !== undefined ? { price: Math.min(2, Math.max(0.6, num(it.price, 1))) } : {}),
+                ...(it.stock !== undefined ? { stock: Math.max(0, Math.floor(num(it.stock, 0))) } : {}),
+              }
+            : {}),
           cards: (Array.isArray(it.cards) ? it.cards : []).map((n) => {
             const ok = Number.isInteger(n) && n >= 1 && n <= 60 && !used.has(n);
             if (ok) used.add(n);

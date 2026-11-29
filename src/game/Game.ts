@@ -11,7 +11,8 @@ import type { Stage } from '../scene/stage';
 import { ui, type Action } from '../ui';
 import { CATALOG, cardByNum, type CardDef } from './catalog';
 import { Collection, pageOf, slotOf, type AddResult } from './collection';
-import { takePack, type EconomyState } from './economy';
+import { boosterPrice, boxPrice, buyBooster, buyBox, takePack, type EconomyState } from './economy';
+import { fmt } from '../hub/dom';
 import { drawPack } from './packs';
 import type { Rng } from './rng';
 import { writeSave, type SaveData } from './storage';
@@ -254,6 +255,7 @@ export class Game {
     const list: Action[] = [];
     if (this.phase === 'reveal' && !this.auto && !this.fast) list.push({ label: '⚡ Tout révéler', onClick: () => this.revealAll() });
     list.push({ label: this.auto ? '⏸ Stop auto' : '⏩ Ouverture auto', primary: this.auto, onClick: () => this.setAuto(!this.auto) });
+    if (this.phase === 'idle' && !this.auto) list.push(this.buyAction(false));
     ui.actions(list);
     if (this.auto) ui.hint(`Ouverture auto${this.packsLeft ? ` · ${this.packsLeft} en réserve` : ''} · touche pour arrêter`);
   }
@@ -381,9 +383,31 @@ export class Game {
     this.phase = 'empty';
     this.hideTable();
     this.stage.mood(false);
-    ui.hint('Plus de boosters ! La boutique en vend, et ta caisse se remplit toute seule.');
-    ui.actions([{ label: 'Aller à la boutique', primary: true, onClick: () => this.hooks.goShop() }]);
+    const can = this.economy.coins >= boosterPrice(this.economy);
+    ui.hint(can ? 'Plus de boosters ! Achètes-en directement ici.' : `Plus de boosters, et pas assez de pièces (🪙 ${fmt(boosterPrice(this.economy))} le booster) : ta boutique t’en rapporte.`);
+    ui.actions([this.buyAction(true), { label: `🎁 Boîte ×10 · 🪙 ${fmt(boxPrice(this.economy))}`, onClick: () => this.buy(true) }, { label: 'Boutique', onClick: () => this.hooks.goShop() }]);
     ui.badges([]);
+  }
+
+  /** Bouton « acheter un booster » de la table d'ouverture. */
+  private buyAction(primary: boolean): Action {
+    return { label: `🛒 Booster · 🪙 ${fmt(boosterPrice(this.economy))}`, primary, onClick: () => this.buy(false) };
+  }
+
+  /** Achat direct depuis l'onglet Ouvrir : le paquet arrive sur la table. */
+  private buy(box: boolean) {
+    if (this.busy) return;
+    if (!(box ? buyBox(this.economy) : buyBooster(this.economy))) {
+      ui.hint(`Pas assez de pièces : il faut 🪙 ${fmt(box ? boxPrice(this.economy) : boosterPrice(this.economy))}`);
+      return;
+    }
+    this.persist();
+    this.hooks.onChange();
+    if (this.phase === 'empty' || this.phase === 'binder') this.toIdle();
+    else if (this.phase === 'idle') {
+      ui.hint(`${box ? '🎁 10 boosters' : '🎴 1 booster'} de plus · ${this.packsLeft} en réserve`);
+      this.openUi();
+    }
   }
 
   private nudgePack() {
@@ -628,7 +652,7 @@ export class Game {
       { label: '▶', onClick: () => this.turn(1) },
       this.packsLeft > 0
         ? { label: `Ouvrir un booster (${this.packsLeft})`, primary: true, onClick: () => this.phase === 'binder' && this.toIdle() }
-        : { label: 'Boutique', primary: true, onClick: () => this.hooks.goShop() },
+        : this.buyAction(true),
     ]);
   }
 

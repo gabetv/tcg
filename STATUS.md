@@ -311,6 +311,15 @@ Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 ut
 - **Ombres portées** peintes au sol (une couche, un seul tracé) : chaque meuble projette sa silhouette vers l'avant. Les ombres temps réel de three.js ne s'affichaient pas : abandonnées
 - **Sol légèrement sous le blanc** (0xe4dedb) : la lumière saturait le sol à plus que le blanc, ce qui effaçait toutes les ombres au sol (contact, personnages)
 
+## V4 — Gestion par rayon (plan : `PLAN-V4.md`) ✅ livré (sans critique)
+- **Chaque rayon a son produit, son prix et son stock** (`src/tycoon/sales.ts`). Toucher un rayon ouvre sa fiche : 🎴 Boosters / 🎁 Coffrets (×3 le prix, ~26 % d'acheteurs, rayon qui tient plus longtemps) / 🛡️ Protège-cartes (petit prix, ~94 % d'acheteurs, clients ravis) ; prix − / + par pas de 10 % (60 %–200 % du conseillé) avec la tête des clients (😍 😊 😐 😠) et la part qui achète ; jauge du rayon ; **📦 Ouvrir un carton** (on paie ce qui manque)
+- **Barre du bas simplifiée** : réputation, remplissage des rayons (« 1 rayon vide ! »), **📦 Tout remplir**, aménager, menu ; plus de sélecteur de prix global
+- **3D** : chaque produit a son allure (sachets, coffrets violet et or, paquets d'étuis) ; chaque rayon se vide à son rythme ; panneau **⚠️ VIDE** qui flotte au-dessus d'un rayon vide ; étiquette de prix en vue rapprochée ; **carton qui tombe, s'ouvre, et les articles se rangent un à un** (aussi quand le magasinier le fait)
+- **À la main** : toucher le comptoir quand quelqu'un paie l'encaisse tout de suite (+15 % de pourboire)
+- **Onglet Ouvrir** : « 🛒 Booster » à côté du paquet, et quand il n'y en a plus « Booster / Boîte ×10 » sur la table (aussi depuis le classeur)
+- Calibrage gardé : au prix conseillé, des rayons de boosters rapportent net l'ancienne caisse (test) ; 4 rayons pleins = ~4 h de ventes ; anciennes sauvegardes : réserve et prix globaux répartis dans les rayons (test)
+- 89 tests, types et build OK ; vérifié au format téléphone : fiche rayon, changement de produit, carton, VIDE, achat dans Ouvrir, encaissement au comptoir
+
 ## Suite
 - **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués
 - Performances sur un vrai téléphone (nombre de meubles et de clients au maximum)

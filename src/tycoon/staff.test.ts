@@ -3,7 +3,14 @@ import { Collection } from '../game/collection';
 import { cardByNum } from '../game/catalog';
 import { economyFromJSON, newEconomy, sellValue } from '../game/economy';
 import { mulberry32 } from '../game/rng';
-import { accrueSales, autoRestock, salesOf, stockCap } from './sales';
+import { accrueSales, autoRestock, fillOf, rayonCap, rayons, salesOf } from './sales';
+import type { EconomyState } from '../game/economy';
+
+/** Remplit chaque rayon à la part f de sa contenance. */
+const fillTo = (s: EconomyState, f: number) => {
+  salesOf(s);
+  for (const r of rayons(s)) r.stock = Math.round(rayonCap(s, r) * f);
+};
 import { COLLECTOR_MULT, acceptOffer, collectorOffer, dayKey, hire, hireCost, noteComplaint, noteSale, noteVisitor, paySpeed, staffOf, statsOf } from './staff';
 
 const HOUR = 3600 * 1000;
@@ -27,9 +34,8 @@ describe('personnel', () => {
   it('le magasinier refait le réassort pendant l’absence, tant qu’il y a des pièces', () => {
     const base = () => {
       const s = newEconomy(0);
-      const ss = salesOf(s);
-      ss.stock = stockCap(s);
-      ss.rep = 3.9;
+      fillTo(s, 1);
+      salesOf(s).rep = 3.9;
       s.coins = 1e7;
       return s;
     };
@@ -46,27 +52,28 @@ describe('personnel', () => {
     const broke = base();
     staffOf(broke).stocker = 1;
     broke.coins = 0;
-    salesOf(broke).stock = 0;
+    fillTo(broke, 0);
     expect(accrueSales(broke, 0, 2 * HOUR).sold).toBe(0);
   });
 
-  it('en ligne, le magasinier commande sous 25 % de réserve', () => {
+  it('en ligne, le magasinier ouvre un carton dans un rayon sous 25 %', () => {
     const s = newEconomy(0);
     s.coins = 1e7;
-    salesOf(s).stock = stockCap(s) * 0.5;
-    expect(autoRestock(s, 0)).toBe(0); // pas de magasinier
+    fillTo(s, 0.5);
+    expect(autoRestock(s, 0)).toEqual([]); // pas de magasinier
     staffOf(s).stocker = 1;
-    expect(autoRestock(s, 0)).toBe(0); // réserve encore à 50 %
-    salesOf(s).stock = stockCap(s) * 0.2;
-    expect(autoRestock(s, 0)).toBeGreaterThan(0);
-    expect(salesOf(s).stock).toBe(stockCap(s));
+    expect(autoRestock(s, 0)).toEqual([]); // rayons encore à 50 %
+    const r = rayons(s)[1];
+    r.stock = Math.round(rayonCap(s, r) * 0.2);
+    expect(autoRestock(s, 0).map((x) => x.id)).toEqual([r.id]);
+    expect(fillOf(s, r)).toBe(1);
   });
 
   it('sans agent d’entretien, la réputation tend plus bas', () => {
     const run = (cleaner: number) => {
       const s = newEconomy(0);
       const ss = salesOf(s);
-      ss.stock = 1e9;
+      for (const r of rayons(s)) r.stock = 1e9;
       ss.rep = 3.9;
       staffOf(s).cleaner = cleaner;
       accrueSales(s, 0, 6 * HOUR);
@@ -95,7 +102,7 @@ describe('bilan du jour', () => {
 
   it('les ventes de l’absence comptent dans le bilan', () => {
     const s = newEconomy(0);
-    salesOf(s).stock = 1000;
+    fillTo(s, 1);
     const r = accrueSales(s, 0, HOUR);
     expect(statsOf(s, HOUR).away).toBe(r.sold);
     expect(statsOf(s, HOUR).revenue).toBeCloseTo(r.gained, 5);

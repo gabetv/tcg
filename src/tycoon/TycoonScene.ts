@@ -23,12 +23,12 @@ export interface TapHit {
 
 /** Ce que la scène demande à la boutique (économie, interface). */
 export interface TycoonHooks extends SimHooks {
-  /** Un client paie : renvoie le montant encaissé. */
-  sell(): number;
+  /** Un client paie l'article de ce rayon : renvoie le montant encaissé. */
+  sell(item?: string): number;
   /** Un client sort avec sa satisfaction (1–5). */
   visit(sat: number): void;
-  /** Remplissage de la réserve (0–1) : les rayons se vident avec elle. */
-  stockRatio(): number;
+  /** Un rayon : remplissage (0–1) et étiquette de prix. */
+  rayonInfo(itemId: string): { fill: number; tag: string } | null;
   /** Un client pense quelque chose (pour le fil de l'interface). */
   thought(kind: Thought): void;
   /** Toucher un meuble ou le sol. */
@@ -107,7 +107,7 @@ const NEUTRAL_HOOKS: TycoonHooks = {
   takeStock: () => true,
   sell: () => 0,
   visit: () => {},
-  stockRatio: () => 1,
+  rayonInfo: () => null,
   thought: () => {},
   tap: () => {},
   cardFace: () => null,
@@ -230,6 +230,8 @@ export class TycoonScene extends THREE.Group {
   private readonly bubbleMats = new Map<Thought, THREE.SpriteMaterial>();
   private readonly bubbles: { sprite: THREE.Sprite; id: number; t: number }[] = [];
   private packItems: THREE.Mesh[] = [];
+  /** Par rayon : ses sachets, son panneau « VIDE », son étiquette de prix, ce qui est affiché */
+  private readonly rayonViews = new Map<string, { packs: THREE.Mesh[]; shown: number; empty: THREE.Sprite; tag: THREE.Sprite; tagText: string; lockUntil: number; top: number }>();
   private pickables: THREE.Object3D[] = [];
   /** La pièce (sol, murs, porte, comptoir) et les meubles du plan : reconstruits quand le plan change. */
   private readonly room = new THREE.Group();
@@ -253,11 +255,12 @@ export class TycoonScene extends THREE.Group {
   private readonly eyeBigGeo = new THREE.SphereGeometry(0.03, 10, 8);
   private readonly glintGeo = new THREE.SphereGeometry(0.009, 6, 4);
   private readonly glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  private readonly emptyMat = new THREE.SpriteMaterial({ map: labelTexture('⚠️ VIDE', '#e2574c', '#fff'), depthWrite: false, transparent: true });
   private readonly smileGeo = new THREE.TorusGeometry(0.035, 0.008, 6, 12, Math.PI);
   private roomSize = '';
   private readonly mats = new Map<number, THREE.MeshStandardMaterial>();
   private tapStart: { x: number; y: number } | null = null;
-  private shownItems = -1;
+
 
   private hooks: TycoonHooks = NEUTRAL_HOOKS;
   private readonly key: THREE.DirectionalLight;
@@ -553,11 +556,29 @@ export class TycoonScene extends THREE.Group {
     this.furn.clear();
     this.packItems = [];
     this.spinners.length = 0;
-    this.shownItems = -1;
+    this.rayonViews.clear();
     this.pickables = [...this.room.children.filter((o) => o.userData.kind === 'counter')];
     for (const it of g.items) {
+      const from = this.packItems.length;
       const o = this.makeItem(it);
       o.userData.itemId = it.id;
+      if (it.kind === 'rayon') {
+        const cells = footprint(it);
+        const cx = cells.reduce((a, c) => a + c.x + 0.5, 0) / cells.length;
+        const cz = cells.reduce((a, c) => a + c.z + 0.5, 0) / cells.length;
+        const empty = new THREE.Sprite(this.emptyMat);
+        empty.position.set(cx, 1.75, cz);
+        empty.scale.set(1.1, 0.55, 1);
+        empty.visible = false;
+        empty.renderOrder = 9;
+        const tag = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, transparent: true }));
+        tag.position.set(cx, 1.38, cz);
+        tag.scale.set(0.9, 0.3, 1);
+        tag.visible = false;
+        tag.renderOrder = 9;
+        this.furn.add(empty, tag);
+        this.rayonViews.set(it.id, { packs: this.packItems.slice(from), shown: -1, empty, tag, tagText: '', lockUntil: 0, top: 1.2 });
+      }
       o.userData.kind = it.kind === 'rayon' ? 'shelf' : it.kind === 'plante' ? 'deco' : 'showcase';
       this.furn.add(o);
       this.pickables.push(o);
@@ -1127,7 +1148,7 @@ export class TycoonScene extends THREE.Group {
       } else if (e.t === 'pay') {
         // Le montant sort de la caisse (pas de la tête du client, où s'affiche sa bulle)
         const till = this.sim.map.fixtures.find((f) => f.kind === 'counter')!.cells[0];
-        this.sale(till.x + 0.5, till.z + 0.4, this.hooks.sell());
+        this.sale(till.x + 0.5, till.z + 0.4, this.hooks.sell(e.item));
       }
       else if (e.t === 'thought') this.think(e.id, e.kind);
       else if (e.t === 'litter') this.addLitter(e.x, e.z);
@@ -1209,17 +1230,63 @@ export class TycoonScene extends THREE.Group {
     if (this.sim.cleanAt(cell)) this.hooks.cleaned?.(true);
   }
 
-  /** Rayons : autant de sachets visibles que de réserve (répartis sur toutes les étagères). */
+  /** Rayons : autant de sachets visibles que de stock ; panneau VIDE ; étiquette de prix en vue rapprochée. */
   private updateStock() {
-    const n = this.packItems.length;
-    const want = Math.round(THREE.MathUtils.clamp(this.hooks.stockRatio(), 0, 1) * n);
-    if (want === this.shownItems) return;
-    this.shownItems = want;
-    // Ordre entrelacé : chaque étagère se vide au même rythme
-    this.packItems.forEach((it, i) => {
-      const rank = (i % 3) * Math.ceil(n / 3) + Math.floor(i / 3);
-      it.visible = rank < want;
+    const now = performance.now();
+    const close = this.closeness() > 0.35;
+    for (const [id, v] of this.rayonViews) {
+      const info = this.hooks.rayonInfo(id);
+      if (!info) continue;
+      v.empty.visible = info.fill <= 0.001;
+      if (v.empty.visible) v.empty.position.y = 1.75 + Math.sin(now / 260) * 0.06;
+      v.tag.visible = close && !v.empty.visible;
+      if (v.tag.visible && v.tagText !== info.tag) {
+        v.tagText = info.tag;
+        v.tag.material.map?.dispose();
+        v.tag.material.map = labelTexture(info.tag);
+        v.tag.material.needsUpdate = true;
+      }
+      if (now < v.lockUntil) continue; // un carton est en train de s'ouvrir
+      const n = v.packs.length;
+      const want = Math.round(THREE.MathUtils.clamp(info.fill, 0, 1) * n);
+      if (want === v.shown) continue;
+      v.shown = want;
+      // Ordre entrelacé : chaque étagère se vide au même rythme
+      v.packs.forEach((it, i) => {
+        const rank = (i % 4) * Math.ceil(n / 4) + Math.floor(i / 4);
+        it.visible = rank < want;
+      });
+    }
+  }
+
+  /** Un carton arrive sur le rayon, s'ouvre, et les articles se rangent un à un. */
+  unbox(itemId: string, fill: number) {
+    const v = this.rayonViews.get(itemId);
+    if (!v) return;
+    const n = v.packs.length;
+    const want = Math.round(THREE.MathUtils.clamp(fill, 0, 1) * n);
+    const fresh: THREE.Mesh[] = [];
+    v.packs.forEach((it, i) => {
+      const rank = (i % 4) * Math.ceil(n / 4) + Math.floor(i / 4);
+      if (rank < want && !it.visible) fresh.push(it);
     });
+    v.shown = want;
+    v.lockUntil = performance.now() + 1100 + fresh.length * 25;
+    // Le carton : boîte kraft avec scotch, rabats qui s'ouvrent
+    const box = makeCarton();
+    box.position.set(v.empty.position.x, 2.6, v.empty.position.z);
+    this.world.add(box);
+    const flaps = box.userData.flaps as THREE.Object3D[];
+    const tl = gsap.timeline({ onComplete: () => this.world.remove(box) });
+    tl.to(box.position, { y: 1.32, duration: 0.35, ease: 'bounce.out' });
+    tl.to(flaps[0].rotation, { x: -2.2, duration: 0.25, ease: 'back.out(2)' });
+    tl.to(flaps[1].rotation, { x: 2.2, duration: 0.25, ease: 'back.out(2)' }, '<');
+    // Les articles sortent du carton et se posent
+    fresh.forEach((it, i) => {
+      it.visible = true;
+      tl.fromTo(it.scale, { x: 0.01, y: 0.01, z: 0.01 }, { x: 1, y: 1, z: 1, duration: 0.25, ease: 'back.out(2.5)' }, 0.55 + i * 0.025);
+    });
+    tl.to(box.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.3, ease: 'back.in(2)' }, `>-0.1`);
   }
 
   /** Bulle de pensée au-dessus d'un client. */
@@ -1287,4 +1354,55 @@ function convexHull(points: [number, number][]): [number, number][] {
     upper.push(q);
   }
   return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+/** Étiquette arrondie (prix, VIDE) dessinée sur un canevas. */
+function labelTexture(text: string, bg = '#fffaf5', fg = '#4a3552') {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 88;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(40,25,55,0.25)';
+  ctx.beginPath();
+  ctx.roundRect(8, 12, 240, 70, 35);
+  ctx.fill();
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.roundRect(6, 6, 240, 70, 35);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.fillStyle = fg;
+  ctx.font = '700 40px Fredoka, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 126, 43);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Carton du fournisseur : kraft, bande de scotch, deux rabats. */
+function makeCarton() {
+  const g = new THREE.Group();
+  const kraft = new THREE.MeshStandardMaterial({ color: 0xc9925a, roughness: 0.85 });
+  const tape = new THREE.MeshStandardMaterial({ color: 0xf0d9a8, roughness: 0.5 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.42), kraft);
+  body.position.y = 0.18;
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.08, 0.44), tape);
+  band.position.y = 0.2;
+  g.add(body, band);
+  const flaps: THREE.Object3D[] = [];
+  for (const side of [-1, 1]) {
+    const hinge = new THREE.Group();
+    hinge.position.set(0, 0.36, side * 0.21);
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.02, 0.21), kraft);
+    flap.position.z = -side * 0.105;
+    hinge.add(flap);
+    g.add(hinge);
+    flaps.push(hinge);
+  }
+  g.userData.flaps = flaps;
+  return g;
 }

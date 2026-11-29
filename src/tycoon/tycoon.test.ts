@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { economyFromJSON, incomePerSecond, newEconomy } from '../game/economy';
 import { mulberry32 } from '../game/rng';
 import { Grid } from './grid';
-import { SALES, accrueSales, noteVisit, popularity, restock, restockCost, salesOf, setPrice, stockCap, takeStock, unitCost, unitPrice } from './sales';
+import { PRODUCTS, SALES, accrueSales, buyChanceAt, fillAll, fillAllCost, fillRayon, noteVisit, popularity, rayonCap, rayons, salesOf, sellOne, setProduct, setRayonPrice, takeStock, unitCost, unitPrice } from './sales';
 import { SIM, ShopSim, defaultMap } from './sim';
 
 describe('grille', () => {
@@ -131,24 +131,30 @@ describe('ventes', () => {
     expect(sold / T).toBeLessThan(SALES.ref * 1.1);
   });
 
-  it('au réglage de référence, le net des ventes vaut l’ancienne caisse', () => {
+  /** Remplit chaque rayon à la part f de sa contenance. */
+  const fillTo = (s: ReturnType<typeof newEconomy>, f: number) => {
+    salesOf(s);
+    for (const r of rayons(s)) r.stock = Math.round(rayonCap(s, r) * f);
+  };
+  const totalCap = (s: ReturnType<typeof newEconomy>) => rayons(s).reduce((a, r) => a + rayonCap(s, r), 0);
+
+  it('au prix conseillé, le net des ventes de boosters vaut l’ancienne caisse', () => {
     const s = newEconomy(0);
-    const ss = salesOf(s);
-    ss.rep = 3.9;
-    ss.stock = stockCap(s);
+    salesOf(s).rep = 3.9;
+    fillTo(s, 1);
     s.coins = 0;
     const r = accrueSales(s, 0, 2 * HOUR);
-    const cost = r.sold * unitCost(s, 0);
+    const cost = r.sold * unitCost(s, 0, rayons(s)[0]);
     const net = r.gained - cost;
     const old = incomePerSecond(s, 0) * 2 * 3600;
     expect(net / old).toBeGreaterThan(0.95 * popularity(3.9));
     expect(net / old).toBeLessThan(1.05 * popularity(3.9));
   });
 
-  it('plus rien à vendre quand la réserve est vide, et la réputation baisse', () => {
+  it('plus rien à vendre quand les rayons sont vides, et la réputation baisse', () => {
     const s = newEconomy(0);
+    fillTo(s, 0);
     const ss = salesOf(s);
-    ss.stock = 0;
     ss.rep = 4;
     const r = accrueSales(s, 0, 3 * HOUR);
     expect(r.gained).toBe(0);
@@ -156,43 +162,64 @@ describe('ventes', () => {
     expect(ss.rep).toBeLessThan(2.5);
   });
 
-  it('la réserve tient ~4 h de ventes, puis les ventes s’arrêtent', () => {
+  it('les 4 rayons de départ tiennent ~4 h de ventes, puis les ventes s’arrêtent', () => {
     const s = newEconomy(0);
-    const ss = salesOf(s);
-    ss.stock = stockCap(s);
-    ss.rep = 3.9;
+    fillTo(s, 1);
+    salesOf(s).rep = 3.9;
+    const cap = totalCap(s);
     const r = accrueSales(s, 0, 12 * HOUR);
-    expect(r.sold).toBe(stockCap(s));
-    expect(ss.stock).toBe(0);
+    expect(r.sold).toBe(cap);
+    expect(rayons(s).every((x) => x.stock === 0)).toBe(true);
     expect(r.emptySeconds / 3600).toBeGreaterThan(7);
     expect(r.emptySeconds / 3600).toBeLessThan(9);
   });
 
-  it('réassort : payé au fournisseur, limité par les pièces et la contenance', () => {
+  it('carton : payé au fournisseur, limité par les pièces et la contenance du rayon', () => {
     const s = newEconomy(0);
-    const ss = salesOf(s);
-    ss.stock = 0;
+    fillTo(s, 0);
     s.coins = 1e9;
-    const cost = restockCost(s, 0);
-    expect(restock(s, 0)).toBe(stockCap(s));
-    expect(1e9 - s.coins).toBeCloseTo(stockCap(s) * unitCost(s, 0), 3);
+    const cost = fillAllCost(s, 0);
+    expect(fillAll(s, 0)).toBe(totalCap(s));
+    expect(1e9 - s.coins).toBeCloseTo(totalCap(s) * unitCost(s, 0, rayons(s)[0]), 3);
     expect(cost).toBeGreaterThanOrEqual(Math.floor(1e9 - s.coins));
-    expect(restock(s, 0)).toBe(0); // déjà plein
-    ss.stock = 0;
-    s.coins = unitCost(s, 0) * 10.5;
-    expect(restock(s, 0)).toBe(10);
+    expect(fillAll(s, 0)).toBe(0); // déjà plein
+    const r = rayons(s)[0];
+    r.stock = 0;
+    s.coins = unitCost(s, 0, r) * 10.5;
+    expect(fillRayon(s, 0, r)).toBe(10);
   });
 
-  it('prix : plus cher par article, la réputation stable baisse', () => {
+  it('prix par rayon : plus cher par article, moins d’acheteurs, la réputation stable baisse', () => {
     const s = newEconomy(0);
-    const normal = unitPrice(s, 0);
-    setPrice(s, 3);
-    expect(unitPrice(s, 0) / normal).toBeCloseTo(1.5, 5);
+    salesOf(s);
+    const r = rayons(s)[0];
+    const normal = unitPrice(s, 0, r);
+    for (const x of rayons(s)) setRayonPrice(x, 1.5);
+    expect(unitPrice(s, 0, r) / normal).toBeCloseTo(1.5, 5);
+    expect(buyChanceAt(1.5)).toBeLessThan(buyChanceAt(1));
+    expect(buyChanceAt(0.8)).toBeGreaterThan(buyChanceAt(1));
+    setRayonPrice(r, 9);
+    expect(r.price).toBe(SALES.priceMax);
+    for (const x of rayons(s)) setRayonPrice(x, 1.5);
     const ss = salesOf(s);
     ss.rep = 4;
-    ss.stock = 1e6;
+    for (const x of rayons(s)) x.stock = 1e6;
     accrueSales(s, 0, 4 * HOUR);
     expect(ss.rep).toBeLessThan(3);
+  });
+
+  it('changer de produit : le reste est repris, les coffrets valent 3 boosters', () => {
+    const s = newEconomy(0);
+    fillTo(s, 1);
+    const r = rayons(s)[0];
+    const booster = unitPrice(s, 0, r);
+    const coins = s.coins;
+    const back = setProduct(s, 0, r, 'coffret');
+    expect(back).toBeGreaterThan(0);
+    expect(s.coins).toBeCloseTo(coins + back, 5);
+    expect(r.stock).toBe(0);
+    expect(unitPrice(s, 0, r) / booster).toBeCloseTo(PRODUCTS.coffret.price, 5);
+    expect(rayonCap(s, r)).toBeLessThan(rayonCap(s, rayons(s)[1]));
   });
 
   it('une visite déplace la réputation, bornée entre 1 et 5', () => {
@@ -204,18 +231,30 @@ describe('ventes', () => {
     expect(salesOf(s).rep).toBeLessThan(1.1);
   });
 
-  it('prendre un article vide la réserve, jamais en dessous de zéro', () => {
+  it('prendre un article vide le rayon regardé ; devant une vitrine, le mieux garni', () => {
     const s = newEconomy(0);
-    salesOf(s).stock = 1;
-    expect(takeStock(s)).toBe(true);
-    expect(takeStock(s)).toBe(false);
-    expect(salesOf(s).stock).toBe(0);
+    fillTo(s, 0);
+    const [a, b] = rayons(s);
+    a.stock = 1;
+    b.stock = 5;
+    expect(takeStock(s, a.id)).toBe(a.id);
+    expect(takeStock(s, a.id)).toBe(null);
+    expect(a.stock).toBe(0);
+    expect(takeStock(s, 'vitrine-x')).toBe(b.id);
+    expect(b.stock).toBe(4);
+    const before = s.coins;
+    expect(sellOne(s, 0, b.id)).toBeCloseTo(s.coins - before, 6);
   });
 
-  it('la sauvegarde garde la réserve, le prix et la réputation', () => {
+  it('ancienne sauvegarde : la réserve et le prix globaux passent dans les rayons', () => {
     const s = newEconomy(0);
-    Object.assign(salesOf(s), { stock: 123, price: 2, rep: 4.2 });
+    s.sales = { rep: 4.2, stock: 600, price: 2 };
+    salesOf(s);
+    expect(rayons(s).reduce((a, r) => a + (r.stock ?? 0), 0)).toBeGreaterThan(590);
+    expect(rayons(s).every((r) => r.price === 1.25 && r.product === 'booster')).toBe(true);
+    expect(s.sales.stock).toBeUndefined();
     const back = economyFromJSON(JSON.parse(JSON.stringify(s)), 1000);
-    expect(back.sales).toEqual({ stock: 123, price: 2, rep: 4.2 });
+    expect(back.sales).toEqual({ rep: 4.2, v4: true });
+    expect(rayons(back).map((r) => [r.product, r.price, r.stock])).toEqual(rayons(s).map((r) => [r.product, r.price, r.stock]));
   });
 });
