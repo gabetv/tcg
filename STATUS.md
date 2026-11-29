@@ -465,3 +465,11 @@ Suite : mains plus grosses (rayon 0,056) ; anneau de lumière satiné sur les ch
 - **🏆 Mes objets** (☰) : familles avec les objets manquants en « ??? », revente des doubles (on garde un exemplaire et ceux exposés), **famille complète : +5 % de clients pour toujours** (aussi pendant l'absence)
 - 114 tests (4 nouveaux : tirage par rareté, chance en booster, capsule/doubles/famille, vitrine + sauvegarde)
 
+### Vue à la première personne (👁️ dans la barre de la boutique)
+- On voit la boutique par les yeux de ton personnage (à 1 m du sol, champ de vision 62°) : la caméra du jeu ne bouge pas, c'est la boutique qui est placée autour d'elle ; ton personnage est caché, la pièce se ferme (murs de devant, plafond crème avec plafonniers)
+- **Glisser** : tourner la tête (gauche/droite, haut/bas, bornés) ; **toucher le sol** : marcher ; en marchant, le regard suit la direction (sauf si tu viens de regarder ailleurs) ; léger balancement des pas
+- **Toucher un meuble** : ton personnage va devant (sur un grand côté pour les rayons, côté face pour la vitrine aux trésors), regarde l'objet, recule d'un demi-pas et baisse les yeux : gros plan sur les sachets, les objets de collection, les cartes ; la fiche du meuble s'ouvre comme d'habitude
+- **Toucher un client** : il sautille et fait coucou 👋
+- 🗺️ pour revenir à la vue d'ensemble (cadrage et champ de vision rétablis) ; passer en mode Aménager ressort de la vue
+- Vérifié dans le navigateur (gros plans rayon et vitrine, glisser, retour) ; pas sur un vrai téléphone
+

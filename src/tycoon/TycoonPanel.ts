@@ -139,8 +139,10 @@ export class TycoonPanel {
   /** Bouton ☰ : pastille quand une commande peut être livrée ou que le cadeau du jour attend */
   private readonly menuBtn = el('button', { class: 'tb-more tb-missions', text: '☰', title: 'Achats et améliorations', onClick: () => (this.menu.hidden = !this.menu.hidden) });
   /** Ligne d'aide en bas, remplacée par la pub en cours ou une commande prête */
-  private readonly tipEl = el('span', { class: 'small muted tb-tip', text: '👆 Touche un rayon, un papier, le comptoir ou le sol : ⭐ toi, tu y vas' });
+  private readonly tipEl = el('span', { class: 'small muted tb-tip', text: '👆 Touche un rayon, le sol ou le comptoir : tu y vas' });
   private dailyShown = false;
+  /** Vue à la première personne (👁️) ou vue d'ensemble (🗺️) */
+  private readonly fpBtn = el('button', { class: 'tb-more', text: '👁️', title: 'Vue à la première personne', onClick: () => this.toggleFirstPerson() });
   private readonly missionBtn = el('button', { class: 'tb-more tb-missions', text: '🎯', title: 'Missions du jour', onClick: () => this.openMissions() });
   private readonly menu = el('div', { class: 'tb-menu card' });
   /** Fiche du bas (cartes d'un meuble) */
@@ -253,6 +255,7 @@ export class TycoonPanel {
         'div',
         { class: 'tb-row' },
         this.tipEl,
+        this.fpBtn,
         this.missionBtn,
         el('button', { class: 'tb-more', text: '🛠️', title: 'Aménager la boutique', onClick: () => this.setEditing(true) }),
         this.menuBtn,
@@ -649,7 +652,22 @@ export class TycoonPanel {
   }
 
   // ---------- Aménager ----------
+  /** Vue à la première personne : tu vois la boutique par les yeux de ton personnage. */
+  private toggleFirstPerson(on = !this.scene?.firstPerson) {
+    if (!this.scene) return;
+    this.scene.setFirstPerson(on);
+    this.fpBtn.textContent = on ? '🗺️' : '👁️';
+    this.fpBtn.title = on ? 'Vue d’ensemble' : 'Vue à la première personne';
+    this.fpBtn.classList.toggle('on', on);
+    sfx('swish');
+    if (on) {
+      this.importantUntil = performance.now() + 5000;
+      this.say('👁️ Tu vois par les yeux de ton personnage : glisse pour regarder, touche le sol pour marcher, touche un meuble pour le voir de près. 🗺️ pour revenir.', 6000);
+    }
+  }
+
   setEditing(on: boolean) {
+    if (on && this.scene?.firstPerson) this.toggleFirstPerson(false);
     this.editing = on;
     this.placing = null;
     this.selected = null;
@@ -1582,11 +1600,13 @@ export class TycoonPanel {
       this.openDaily();
     }
     const ad = activeAd(this.eco, Date.now());
-    this.tipEl.textContent = ad
+    this.tipEl.textContent = this.scene?.firstPerson
+      ? '👁️ Glisse pour regarder · touche le sol pour marcher · touche un meuble ou un client'
+      : ad
       ? `${ADS[ad.id as AdId]?.icon ?? '📣'} Pub en cours : ×${String(ad.mult).replace('.', ',')} clients · encore ${Math.ceil((ad.until - Date.now()) / 60000)} min`
       : toDeliver
         ? `📋 ${toDeliver > 1 ? `${toDeliver} commandes peuvent` : 'Une commande peut'} être livrée${toDeliver > 1 ? 's' : ''} : ☰ › Commandes`
-        : '👆 Touche un rayon, un papier, le comptoir ou le sol : ⭐ toi, tu y vas';
+        : '👆 Touche un rayon, le sol ou le comptoir : tu y vas';
     this.tipEl.classList.toggle('tb-tip-on', !!ad || toDeliver > 0);
     // Travaux d'agrandissement : finis (ici ou pendant ton absence) ?
     const gl = this.grid;

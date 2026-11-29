@@ -233,6 +233,26 @@ function gridTexture(w: number, d: number) {
 export class TycoonScene extends THREE.Group {
   readonly sim: ShopSim;
   private readonly yaw = new THREE.Group();
+  /**
+   * Vue à la première personne : la caméra du jeu ne bouge pas, c'est la boutique qu'on place pour que
+   * les yeux de ton personnage tombent dessus. `look` : direction du regard (comme `heading`), `pitch` :
+   * regard vers le bas (> 0) ou le haut ; `face` : ce qu'on va regarder de près une fois arrivé.
+   */
+  private fp: {
+    look: number;
+    pitch: number;
+    eyeX: number;
+    eyeZ: number;
+    /** Recul des yeux quand on regarde un objet (on le voit en entier) */
+    back: number;
+    userAt: number;
+    face: { x: number; z: number } | null;
+    drag: { x: number; y: number; look: number; pitch: number } | null;
+  } | null = null;
+  /** Murs de devant et plafond : seulement en vue à la première personne (la pièce se ferme autour de toi) */
+  private fpShell = new THREE.Group();
+  /** Le dernier plan reçu (pour aller devant un meuble) */
+  private lastGrid: GridLayout | null = null;
   private readonly world = new THREE.Group();
   private readonly bodies = new Map<number, Body>();
   private readonly bodyGeo = new THREE.CapsuleGeometry(0.15, 0.14, 4, 12);
@@ -434,6 +454,7 @@ export class TycoonScene extends THREE.Group {
 
   /** Le plan change : pièce (si la taille a changé), meubles, et chemins des clients. */
   setLayout(g: GridLayout) {
+    this.lastGrid = g;
     this.sim.setMap(mapFromGrid(g));
     // Pendant les travaux, la pièce a déjà sa nouvelle taille : le chantier occupe les cases gagnées
     const [tw, td] = g.build ? SIZES[g.build.to] : [g.w, g.d];
@@ -672,6 +693,28 @@ export class TycoonScene extends THREE.Group {
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), k.gold);
     knob.position.set(0.12, 1.68, door.z + 0.5);
     this.room.add(mat2, top, knob);
+
+    // En vue à la première personne : murs de devant et plafond (cachés vus de haut)
+    this.fpShell = new THREE.Group();
+    this.fpShell.visible = !!this.fp;
+    const frontX = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H, d + WALL_T), paperX);
+    frontX.position.set(w + WALL_T / 2, WALL_H / 2, d / 2);
+    const frontZ = new THREE.Mesh(new THREE.BoxGeometry(w + WALL_T, WALL_H, WALL_T), paperZ);
+    frontZ.position.set(w / 2, WALL_H / 2, d + WALL_T / 2);
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.2, d + 0.2), new THREE.MeshBasicMaterial({ color: 0xf6ebe4 }));
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(w / 2, WALL_H, d / 2);
+    this.fpShell.add(frontX, frontZ, ceiling);
+    // Plafonniers : des disques lumineux tous les trois mètres
+    const lampM = new THREE.MeshBasicMaterial({ color: 0xfff6dc });
+    for (let x = 1.5; x < w; x += 3)
+      for (let z = 1.5; z < d; z += 3) {
+        const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.28, 24), lampM);
+        lamp.rotation.x = Math.PI / 2;
+        lamp.position.set(x, WALL_H - 0.01, z);
+        this.fpShell.add(lamp);
+      }
+    this.room.add(this.fpShell);
 
     // Comptoir (fixe) : bois, marbre, or et caisse rose
     const counter = makeCounter(COUNTER.length);
@@ -1280,6 +1323,7 @@ export class TycoonScene extends THREE.Group {
    * (les coins gauche/droite débordent, on glisse pour les voir). Le zoom au doigt part de là.
    */
   private layout() {
+    if (this.fp) return;
     const { w, d } = this.roomDims();
     const diag = (w + d) / Math.SQRT2;
     const { top, bottom } = this.freeArea();
@@ -1358,6 +1402,7 @@ export class TycoonScene extends THREE.Group {
 
   /** Va en douceur vers un zoom, en amenant un point du sol (coordonnées de la boutique) au centre. */
   private flyTo(zoom: number, cell: { x: number; z: number } | null, duration = 0.9) {
+    if (this.fp) return;
     this.stopAnim();
     this.userZoomed = true;
     const from = this.world.position.clone();
@@ -1435,6 +1480,11 @@ export class TycoonScene extends THREE.Group {
       this.stopAnim();
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.tapStart = this.pointers.size === 1 ? { x: e.clientX, y: e.clientY } : null;
+      // Première personne : glisser = tourner la tête
+      if (this.fp) {
+        this.fp.drag = this.pointers.size === 1 ? { x: e.clientX, y: e.clientY, look: this.fp.look, pitch: this.fp.pitch } : null;
+        return;
+      }
       if (this.pointers.size === 1) {
         const a = this.floorHit(e.clientX, e.clientY, new THREE.Vector3());
         this.grab = a ? { a, w: this.world.position.clone() } : null;
@@ -1447,6 +1497,16 @@ export class TycoonScene extends THREE.Group {
     addEventListener('pointermove', (e) => {
       if (!this.visible || !this.pointers.has(e.pointerId)) return;
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.fp) {
+        const d = this.fp.drag;
+        if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) {
+          this.fp.look = d.look - (e.clientX - d.x) * 0.006;
+          this.fp.pitch = THREE.MathUtils.clamp(d.pitch + (e.clientY - d.y) * 0.004, -0.45, 0.75);
+          this.fp.userAt = performance.now();
+          this.fp.face = null;
+        }
+        return;
+      }
       if (this.pinch && this.pointers.size >= 2) {
         const [p, q] = [...this.pointers.values()];
         this.setZoom(this.pinch.z * (Math.hypot(p.x - q.x, p.y - q.y) / this.pinch.d), { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
@@ -1463,12 +1523,13 @@ export class TycoonScene extends THREE.Group {
     const up = (e: PointerEvent) => {
       if (this.visible && this.tapStart && e.type === 'pointerup' && Math.hypot(e.clientX - this.tapStart.x, e.clientY - this.tapStart.y) < 10) {
         this.tap(e.clientX, e.clientY);
-        this.doubleTap(e.clientX, e.clientY);
+        if (!this.fp) this.doubleTap(e.clientX, e.clientY);
       }
       this.tapStart = null;
       this.pointers.delete(e.pointerId);
       if (this.pointers.size < 2) this.pinch = null;
       if (this.pointers.size === 0) this.grab = null;
+      if (this.fp && this.pointers.size === 0) this.fp.drag = null;
     };
     addEventListener('pointerup', up);
     addEventListener('pointercancel', up);
@@ -1477,6 +1538,7 @@ export class TycoonScene extends THREE.Group {
       (e) => {
         if (!this.visible) return;
         e.preventDefault();
+        if (this.fp) return;
         this.stopAnim();
         this.setZoom(this.zoom * Math.exp(-e.deltaY * 0.0015), { x: e.clientX, y: e.clientY });
       },
@@ -1545,7 +1607,15 @@ export class TycoonScene extends THREE.Group {
         for (const [id, b] of people) {
           let o: THREE.Object3D | null = who.object;
           while (o && o !== b.root) o = o.parent;
-          if (o) return this.startFollow(id);
+          if (o) {
+            if (!this.fp) return this.startFollow(id);
+            // De près : le client te fait coucou
+            const body = this.bodies.get(id)!;
+            this.reactBody(body, 'hop');
+            this.emote('👋', body.root.position.x, 1.45, body.root.position.z);
+            sfx('tweet');
+            return;
+          }
         }
       }
     }
@@ -1553,7 +1623,7 @@ export class TycoonScene extends THREE.Group {
       // Ton personnage : il te fait signe
       const pl = this.sim.player;
       const onPlayer = cell && cell.x === Math.floor(pl.x) && cell.z === Math.floor(pl.z) && !pl.moving;
-      if (this.playerBody && (onPlayer || this.ray.intersectObject(this.playerBody.root, true).length)) return this.pokePlayer();
+      if (!this.fp && this.playerBody && (onPlayer || this.ray.intersectObject(this.playerBody.root, true).length)) return this.pokePlayer();
       this.pokeables = [...this.room.children.filter((o) => o.userData.poke), ...this.dress.children.filter((o) => o.userData.poke)];
       const ph = this.ray.intersectObjects(this.pokeables, true)[0];
       const furnHit = this.ray.intersectObjects(this.pickables, true)[0];
@@ -1573,15 +1643,113 @@ export class TycoonScene extends THREE.Group {
           if (o.userData.kind !== 'deco') sfx('tap');
         }
         if (!this.overlay.visible && o.userData.kind === 'deco') this.pokePlant(o);
+        if (this.fp && o.userData.itemId) this.fpApproach(o.userData.itemId as string);
         this.hooks.tap({ cell, itemId: (o.userData.itemId as string) ?? null, kind: o.userData.kind as FixtureKind });
         return;
       }
     }
+    if (this.fp) this.fp.face = null;
     this.hooks.tap({ cell, itemId: null, kind: null });
+  }
+
+  // ---------- Vue à la première personne ----------
+  get firstPerson() {
+    return !!this.fp;
+  }
+
+  /** Entre (ou sort) de la vue à la première personne : la caméra à hauteur des yeux de ton personnage. */
+  setFirstPerson(on: boolean) {
+    if (on === !!this.fp) return;
+    const cam = this.stage.camera;
+    if (on) {
+      this.stopAnim();
+      this.stopFollow(false);
+      const pl = this.sim.player;
+      // On regarde d'abord vers le milieu de la boutique (pas le mur)
+      const { w, d } = this.roomDims();
+      this.fp = { look: Math.atan2(w / 2 - pl.x, d / 2 - pl.z), pitch: 0.12, eyeX: pl.x, eyeZ: pl.z, back: 0, userAt: 0, face: null, drag: null };
+      this.grab = null;
+      this.pinch = null;
+      this.fpShell.visible = true;
+      if (this.playerBody) this.playerBody.root.visible = false;
+      cam.fov = 62;
+      cam.updateProjectionMatrix();
+    } else {
+      this.fp = null;
+      this.fpShell.visible = false;
+      if (this.playerBody) this.playerBody.root.visible = true;
+      cam.fov = 35;
+      cam.updateProjectionMatrix();
+      // Retour à la vue d'ensemble, centrée sur la boutique
+      this.yaw.rotation.y = -Math.PI / 4;
+      const { w, d } = this.roomDims();
+      this.world.position.set(-w / 2, 0, -d / 2);
+      this.userZoomed = false;
+      this.zoom = this.autoZoom;
+      dispatchEvent(new Event('resize'));
+      this.layout();
+    }
+  }
+
+  /** On touche un meuble : ton personnage va juste devant et le regarde de près. */
+  private fpApproach(itemId: string) {
+    const it = this.lastGrid?.items.find((i) => i.id === itemId);
+    if (!it || !this.fp) return;
+    const cells = footprint(it);
+    const pl = this.sim.player;
+    // Devant un grand côté (là où sont les articles), pas au bout d'un meuble de deux cases
+    const long = cells.length > 1 ? (cells[0].x !== cells[1].x ? 'x' : 'z') : null;
+    const spots = cells.flatMap((c) =>
+      this.sim.grid
+        .freeNeighbours(c)
+        .filter((n) => !cells.some((o) => o.x === n.x && o.z === n.z))
+        .filter((n) => !long || (long === 'x' ? n.z !== c.z : n.x !== c.x))
+        .map((n) => ({ n, c })),
+    );
+    if (!spots.length) return;
+    // La vitrine aux trésors a une face (vers +z) : on passe devant si on peut
+    const front = (q: { n: Cell; c: Cell }) => (it.kind === 'trophy' && q.n.z === q.c.z + 1 ? 0 : 1);
+    const dist = (q: { n: Cell; c: Cell }) => front(q) * 100 + Math.hypot(q.n.x + 0.5 - pl.x, q.n.z + 0.5 - pl.z);
+    const best = spots.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+    if (Math.floor(pl.x) !== best.n.x || Math.floor(pl.z) !== best.n.z) this.sim.playerDo({ kind: 'walk', cell: best.n });
+    // On regarde la case du meuble juste en face
+    this.fp.face = { x: best.c.x + 0.5, z: best.c.z + 0.5 };
+  }
+
+  /** Chaque image : les yeux suivent ton personnage ; en marchant on regarde devant soi, arrivé on regarde l'objet. */
+  private updateFirstPerson(dt: number) {
+    const f = this.fp!;
+    const pl = this.sim.player;
+    const k = 1 - Math.exp(-dt * 10);
+    f.eyeX += (pl.x - f.eyeX) * k;
+    f.eyeZ += (pl.z - f.eyeZ) * k;
+    const now = performance.now();
+    let target: number | null = null;
+    if (pl.moving && now - f.userAt > 1200) target = pl.heading;
+    else if (!pl.moving && f.face) target = Math.atan2(f.face.x - pl.x, f.face.z - pl.z);
+    if (target !== null) f.look += Math.atan2(Math.sin(target - f.look), Math.cos(target - f.look)) * (1 - Math.exp(-dt * 4));
+    // Arrivé devant un objet : on se penche un peu et on zoome (on le voit de près)
+    const inspect = !!f.face && !pl.moving;
+    if (inspect && now - f.userAt > 1200) f.pitch += (0.42 - f.pitch) * (1 - Math.exp(-dt * 3));
+    f.back += ((inspect ? 0.45 : 0) - f.back) * (1 - Math.exp(-dt * 4));
+    const cam = this.stage.camera;
+    const fov = 62;
+    if (Math.abs(cam.fov - fov) > 0.05) {
+      cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 4));
+      cam.updateProjectionMatrix();
+    }
+    const eyeH = 1.0 + (pl.moving ? Math.abs(Math.sin((now / 1000) * 9)) * 0.022 : 0);
+    this.scale.setScalar(1);
+    this.rotation.x = f.pitch;
+    this.yaw.rotation.y = Math.PI - f.look;
+    this.world.position.set(-(f.eyeX - Math.sin(f.look) * f.back), 0, -(f.eyeZ - Math.cos(f.look) * f.back));
+    const cp = cam.position;
+    this.position.set(cp.x, cp.y - eyeH * Math.cos(f.pitch), cp.z - eyeH * Math.sin(f.pitch));
   }
 
   /** Zoom au doigt ou à la molette ; le point du sol sous le doigt reste sous le doigt. */
   setZoom(z: number, at?: { x: number; y: number }) {
+    if (this.fp) return;
     this.userZoomed = true;
     const a = at && this.follow === null ? this.floorHit(at.x, at.y, new THREE.Vector3()) : null;
     this.zoom = THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
@@ -1594,6 +1762,7 @@ export class TycoonScene extends THREE.Group {
   }
 
   private clampPan() {
+    if (this.fp) return;
     const { w, d } = this.roomDims();
     const p = this.world.position;
     // En vue rapprochée on peut aller voir chaque coin de la boutique
@@ -1703,6 +1872,7 @@ export class TycoonScene extends THREE.Group {
     this.updatePlayer(dt);
     this.updateTillBell();
     this.updateSite(dt);
+    if (this.fp) this.updateFirstPerson(dt);
     // Le vendeur derrière le comptoir, tourné vers les clients ; il s'active quand quelqu'un paie
     const level = this.hooks.cashierLevel?.() ?? 0;
     if (level > 0 && !this.cashierBody) this.cashierBody = this.makeBody({ look: 0.6 }, 'cashier');

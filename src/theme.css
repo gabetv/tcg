@@ -734,3 +734,7 @@ button.order-drop {
 .goodie-r {
   color: var(--muted, #8a7f95);
 }
+button.tb-more.on {
+  background: linear-gradient(180deg, #f1e4fb, #e5d2f6);
+  border: 2px solid var(--plum);
+}
