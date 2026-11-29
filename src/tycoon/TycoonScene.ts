@@ -7,6 +7,7 @@ import type { GridItem, GridLayout } from '../game/economy';
 import type { Cell } from './grid';
 import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid } from './layout';
 import { craftItem, floorTexture as decorFloor, makeCounter, makeSign, wallpaper } from './decor';
+import { crown, dioramaBase, freeRuns, makePoster, makeSconce, makeWindow, sunPatch } from './dressing';
 import { shopKit } from '../scene/shopKit';
 import { kitGeo, kitPart, paint } from '../scene/models';
 import { ShopSim, type FixtureKind, type SimHooks, type Task, type Thought } from './sim';
@@ -305,6 +306,8 @@ export class TycoonScene extends THREE.Group {
   private doorOpen = 0;
   /** Feuillages qui ondulent */
   private readonly swayers: THREE.Object3D[] = [];
+  /** Fenêtres, affiches et appliques : placées sur les murs là où aucun meuble n'est adossé */
+  private readonly dress = new THREE.Group();
   private readonly shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
   /** Zoom calculé pour remplir l'écran (celui où l'on revient). */
   private autoZoom = 1.45;
@@ -335,7 +338,7 @@ export class TycoonScene extends THREE.Group {
     this.selection.position.y = 0.015;
     this.selection.visible = false;
     this.ghost.visible = false;
-    this.world.add(this.room, this.furn, this.overlay, this.selection, this.ghost);
+    this.world.add(this.room, this.dress, this.furn, this.overlay, this.selection, this.ghost);
     // Lumière chaude venue d'en haut à gauche (seulement quand la boutique est affichée : la lumière suit le groupe)
     const key = new THREE.DirectionalLight(0xfff0dc, 0.4);
     key.position.set(-3, 9, 5);
@@ -452,6 +455,13 @@ export class TycoonScene extends THREE.Group {
     const lintel = new THREE.Mesh(new THREE.BoxGeometry(WALL_T, WALL_H - 1.6, 1), paperX);
     lintel.position.set(-WALL_T / 2, 1.6 + (WALL_H - 1.6) / 2, door.z + 0.5);
     this.room.add(wallZ, before, after, lintel);
+    // La pièce posée sur un socle de maquette, moulures en haut des murs
+    this.room.add(dioramaBase(w, d, WALL_T, door.z));
+    const capZ = crown(w + WALL_T, true);
+    capZ.position.set(w / 2 - WALL_T / 2, WALL_H, -WALL_T / 2);
+    const capX = crown(d + WALL_T, false);
+    capX.position.set(-WALL_T / 2, WALL_H, d / 2 - WALL_T / 2);
+    this.room.add(capZ, capX);
     const WAINS = 0.7;
     const wains = (len: number, x: number, z: number, alongX: boolean) => {
       const panel = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.05, WAINS, alongX ? 0.05 : len), k.woodLight);
@@ -475,10 +485,6 @@ export class TycoonScene extends THREE.Group {
     const mat2 = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.8), mint);
     mat2.rotation.x = -Math.PI / 2;
     mat2.position.set(0.45, 0.006, door.z + 0.5);
-    // Sol extérieur derrière la porte (sinon on voit le vide)
-    const outside = new THREE.Mesh(new THREE.PlaneGeometry(2, 1.2), mat(0xbfb6c9));
-    outside.rotation.x = -Math.PI / 2;
-    outside.position.set(-1, -0.01, door.z + 0.5);
     for (const z of [door.z - 0.06, door.z + 1.06]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.7, 0.12), mint);
       post.position.set(0.02, 0.85, z);
@@ -510,7 +516,7 @@ export class TycoonScene extends THREE.Group {
     top.position.set(0.02, 1.68, door.z + 0.5);
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), k.gold);
     knob.position.set(0.12, 1.68, door.z + 0.5);
-    this.room.add(mat2, outside, top, knob);
+    this.room.add(mat2, top, knob);
 
     // Comptoir (fixe) : bois, marbre, or et caisse rose
     const counter = makeCounter(COUNTER.length);
@@ -648,6 +654,57 @@ export class TycoonScene extends THREE.Group {
       this.pickables.push(o);
     }
     this.paintShadows(g);
+    this.dressWalls(g);
+  }
+
+  /**
+   * Habille les murs du fond là où rien n'est adossé : fenêtres sur la rue (mur de gauche) avec leur tache
+   * de soleil au sol, affiches encadrées et appliques de part et d'autre de l'enseigne (mur du fond).
+   */
+  private dressWalls(g: GridLayout) {
+    this.dress.clear();
+    const used = new Set<string>();
+    for (const it of g.items) for (const c of footprint(it)) used.add(`${c.x},${c.z}`);
+    const signX = Math.min(g.w / 2 - 0.6, 3);
+    const half = 1.5 * Math.min(1, (g.w - 1) / 3.4);
+    // Mur de gauche (x = 0) : fenêtres de deux cases (deux au plus), affiches sur les cases seules
+    const left = Array.from({ length: g.d }, (_, z) => z > 0 && z !== DOOR.z && !used.has(`0,${z}`));
+    let windows = 0;
+    let posters = 0;
+    for (const [s, e] of freeRuns(left)) {
+      let z = s;
+      while (z <= e) {
+        if (z + 1 <= e && windows < 2) {
+          const zc = z + 1;
+          const win = makeWindow(1.3, 0.8);
+          win.position.set(0, 1.5, zc);
+          // Le soleil entre en biais (même direction que les ombres peintes : +x, un peu +z)
+          this.dress.add(win, sunPatch(0.77, 1.33, zc - 0.65 + 0.38, zc + 0.65 + 0.38, 0.28));
+          windows++;
+          z += 2;
+        } else {
+          const p = makePoster(posters++);
+          p.rotation.y = Math.PI / 2;
+          p.position.set(0, 1.45, z + 0.5);
+          this.dress.add(p);
+          z += 2;
+        }
+      }
+    }
+    // Mur du fond (z = 0) : appliques de part et d'autre de l'enseigne, affiches une case sur deux ailleurs
+    for (const sx of [signX - half - 0.32, signX + half + 0.32]) {
+      if (sx < 0.3 || sx > g.w - 0.3) continue;
+      const l = makeSconce();
+      l.position.set(sx, 1.72, 0);
+      this.dress.add(l);
+    }
+    const back = Array.from({ length: g.w }, (_, x) => x > 0 && !used.has(`${x},0`) && (x + 1 < signX - half - 0.5 || x > signX + half + 0.5));
+    for (const [s, e] of freeRuns(back))
+      for (let x = s; x <= e; x += 2) {
+        const p = makePoster(posters++);
+        p.position.set(x + 0.5, 1.45, 0);
+        this.dress.add(p);
+      }
   }
 
   /**

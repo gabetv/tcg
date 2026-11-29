@@ -6,53 +6,101 @@ import { canvasTex, glassBox, rbox, shopKit } from '../scene/shopKit';
 import { footprint } from './layout';
 import { kitPart, paint } from '../scene/models';
 
-/** Sol : parquet (lames) ou damier, une case = 64 px ; un peu d'ombre le long des murs du fond. */
+/** Sol : parquet (lames) ou damier, une case = 96 px ; nuances par carreau ou par lame, ombre le long des murs du fond. */
 export function floorTexture(w: number, d: number, floor: number) {
-  const px = 64;
+  const px = 96;
   const [a, b] = FLOORS[floor % FLOORS.length].colors;
   const checker = floor % FLOORS.length === 2;
+  let seed = 1234 + floor * 97;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
   const tex = canvasTex(w * px, d * px, (ctx) => {
     if (checker) {
-      // Carreaux : joints fins et léger biseau (reflet en haut à gauche, ombre en bas à droite)
+      // Carreaux de grès : chaque carreau un peu différent, fin moucheté, joints et léger biseau
       for (let z = 0; z < d; z++)
         for (let x = 0; x < w; x++) {
+          const X = x * px;
+          const Z = z * px;
           ctx.fillStyle = (x + z) % 2 ? a : b;
-          ctx.fillRect(x * px, z * px, px, px);
-          ctx.fillStyle = 'rgba(255,255,255,0.35)';
-          ctx.fillRect(x * px + 2, z * px + 2, px - 4, 3);
-          ctx.fillRect(x * px + 2, z * px + 2, 3, px - 4);
+          ctx.fillRect(X, Z, px, px);
+          const v = rnd();
+          ctx.fillStyle = v > 0.5 ? `rgba(255,255,255,${(v - 0.5) * 0.18})` : `rgba(70,50,90,${(0.5 - v) * 0.1})`;
+          ctx.fillRect(X, Z, px, px);
+          // Reflet doux en diagonale sur le carreau
+          const gl = ctx.createLinearGradient(X, Z, X + px, Z + px);
+          gl.addColorStop(0, 'rgba(255,255,255,0.16)');
+          gl.addColorStop(0.5, 'rgba(255,255,255,0)');
+          ctx.fillStyle = gl;
+          ctx.fillRect(X, Z, px, px);
+          for (let i = 0; i < 26; i++) {
+            const dark = rnd() < 0.55;
+            ctx.fillStyle = dark ? 'rgba(90,70,110,0.16)' : 'rgba(255,255,255,0.4)';
+            const r = 0.8 + rnd() * 1.6;
+            ctx.fillRect(X + 4 + rnd() * (px - 8), Z + 4 + rnd() * (px - 8), r, r);
+          }
+          ctx.fillStyle = 'rgba(255,255,255,0.38)';
+          ctx.fillRect(X + 3, Z + 3, px - 6, 3);
+          ctx.fillRect(X + 3, Z + 3, 3, px - 6);
           ctx.fillStyle = 'rgba(80,60,100,0.16)';
-          ctx.fillRect(x * px + 2, z * px + px - 5, px - 4, 3);
-          ctx.fillRect(x * px + px - 5, z * px + 2, 3, px - 4);
-          ctx.fillStyle = 'rgba(120,100,135,0.45)';
-          ctx.fillRect(x * px, z * px, px, 2);
-          ctx.fillRect(x * px, z * px, 2, px);
+          ctx.fillRect(X + 3, Z + px - 6, px - 6, 3);
+          ctx.fillRect(X + px - 6, Z + 3, 3, px - 6);
+          ctx.fillStyle = 'rgba(120,100,135,0.5)';
+          ctx.fillRect(X, Z, px, 2);
+          ctx.fillRect(X, Z, 2, px);
         }
     } else {
-      // Lames de parquet en quinconce, 2 par case
+      // Lames de parquet en quinconce, 2 par case : teinte propre à chaque lame, veinures, nœuds rares
+      const h = px / 2;
       for (let z = 0; z < d * 2; z++) {
-        const off = (z % 3) * 21;
+        const off = (z % 3) * 32;
         for (let x = -1; x < w + 1; x++) {
+          const X = x * px + off;
+          const Z = z * h;
           ctx.fillStyle = (x + z) % 2 ? a : b;
-          ctx.fillRect(x * px + off, (z * px) / 2, px, px / 2);
-          ctx.fillStyle = 'rgba(70,40,20,0.22)';
-          ctx.fillRect(x * px + off, (z * px) / 2, 2, px / 2);
+          ctx.fillRect(X, Z, px, h);
+          const v = rnd();
+          ctx.fillStyle = v > 0.5 ? `rgba(255,240,225,${(v - 0.5) * 0.22})` : `rgba(60,35,20,${(0.5 - v) * 0.16})`;
+          ctx.fillRect(X, Z, px, h);
+          ctx.strokeStyle = 'rgba(70,40,20,0.1)';
+          ctx.lineWidth = 1;
+          for (let g = 0; g < 4; g++) {
+            const y0 = Z + 5 + rnd() * (h - 10);
+            ctx.beginPath();
+            ctx.moveTo(X, y0);
+            ctx.bezierCurveTo(X + px * 0.3, y0 + (rnd() - 0.5) * 6, X + px * 0.7, y0 + (rnd() - 0.5) * 6, X + px, y0 + (rnd() - 0.5) * 4);
+            ctx.stroke();
+          }
+          if (rnd() < 0.08) {
+            ctx.fillStyle = 'rgba(70,40,20,0.22)';
+            ctx.beginPath();
+            ctx.ellipse(X + 20 + rnd() * (px - 40), Z + h / 2, 4, 2.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = 'rgba(255,245,235,0.22)';
+          ctx.fillRect(X + 2, Z + 2, px - 4, 1.5);
+          ctx.fillStyle = 'rgba(70,40,20,0.26)';
+          ctx.fillRect(X, Z, 2, h);
         }
-        ctx.fillStyle = 'rgba(70,40,20,0.18)';
-        ctx.fillRect(0, (z * px) / 2, w * px, 2);
+        ctx.fillStyle = 'rgba(70,40,20,0.22)';
+        ctx.fillRect(0, z * h, w * px, 2);
       }
     }
-    // Ombre douce au pied des murs du fond (x = 0 et z = 0)
-    const gx = ctx.createLinearGradient(0, 0, px * 1.2, 0);
-    gx.addColorStop(0, 'rgba(60,35,60,0.28)');
+    // Ombre douce au pied des murs du fond (x = 0 et z = 0) et dans le coin
+    const gx = ctx.createLinearGradient(0, 0, px * 1.3, 0);
+    gx.addColorStop(0, 'rgba(60,35,60,0.3)');
     gx.addColorStop(1, 'rgba(60,35,60,0)');
     ctx.fillStyle = gx;
-    ctx.fillRect(0, 0, px * 1.2, d * px);
-    const gz = ctx.createLinearGradient(0, 0, 0, px * 1.2);
-    gz.addColorStop(0, 'rgba(60,35,60,0.28)');
+    ctx.fillRect(0, 0, px * 1.3, d * px);
+    const gz = ctx.createLinearGradient(0, 0, 0, px * 1.3);
+    gz.addColorStop(0, 'rgba(60,35,60,0.3)');
     gz.addColorStop(1, 'rgba(60,35,60,0)');
     ctx.fillStyle = gz;
-    ctx.fillRect(0, 0, w * px, px * 1.2);
+    ctx.fillRect(0, 0, w * px, px * 1.3);
+    // Le sol s'assombrit à peine vers les bords ouverts (la lumière vient du fond de la boutique)
+    const far = ctx.createLinearGradient(0, 0, w * px, d * px);
+    far.addColorStop(0, 'rgba(255,240,230,0.08)');
+    far.addColorStop(1, 'rgba(60,35,70,0.08)');
+    ctx.fillStyle = far;
+    ctx.fillRect(0, 0, w * px, d * px);
   });
   return tex;
 }
@@ -108,7 +156,7 @@ function boldMarble() {
 
 let streakTex: THREE.Texture | null = null;
 /** Reflets du verre : deux bandes blanches en diagonale (le verre « vit » même vu de dessus). */
-function glassStreaks() {
+export function glassStreaks() {
   streakTex ??= canvasTex(256, 256, (ctx) => {
     ctx.clearRect(0, 0, 256, 256);
     const band = (x: number, w: number, a: number) => {

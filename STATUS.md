@@ -359,3 +359,11 @@ Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 ut
 - Défauts connus de l'ouverture (phase 3) et des raretés (phase 4) dans les sections ci-dessus
 
 Agents Haiku utilisés : 10 / 10
+
+## Graphismes de la pièce (socle de maquette, fenêtres, affiches, appliques)
+- La boutique est posée sur un socle de maquette rose poudré (filets dorés, liseré de bois au bord du sol) avec son ombre douce sur la table ; trottoir pavé devant la porte.
+- Moulures en bois foncé et filet doré en haut des murs.
+- `src/tycoon/dressing.ts` : fenêtres sur la rue (ciel pastel, façades, arbres, croisillons, rideaux noués, pot de fleurs) avec une tache de soleil au sol dans le sens des ombres peintes ; affiches encadrées (Nouveau, Tournoi, Échange, Légendaire) ; appliques allumées de part et d'autre de l'enseigne (halo chaud sur le mur).
+- Placement automatique (`dressWalls`) sur les cases de mur sans meuble adossé, refait à chaque changement de plan.
+- Sol : carreaux nuancés un à un, mouchetés, reflet en diagonale ; parquet à lames de teintes différentes, veinures et nœuds ; textures à 96 px par case.
+- Vérifié dans le navigateur (vue mobile, zoom large et rapproché, thèmes Damier et Nuit + Chêne). Pas mesuré sur un vrai téléphone ; aucun critique neuf (plafond atteint).
