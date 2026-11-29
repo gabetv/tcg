@@ -9,6 +9,7 @@ import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid } from './layout';
 import { craftItem, floorTexture as decorFloor, makeCounter, makeSign, wallpaper } from './decor';
 import { crown, dioramaBase, freeRuns, makePoster, makeSconce, makeWindow, sunPatch } from './dressing';
 import { makeLitter } from './litter';
+import { sfx } from '../audio/sfx';
 import { shopKit } from '../scene/shopKit';
 import { kitGeo, kitPart, paint } from '../scene/models';
 import { ShopSim, type FixtureKind, type SimHooks, type Task, type Thought } from './sim';
@@ -1196,6 +1197,7 @@ export class TycoonScene extends THREE.Group {
       // Il te fait coucou et montre son humeur
       this.reactBody(b, c.sat >= 3 ? 'hop' : c.sat >= 2 ? 'wow' : 'no');
       this.emote(c.sat >= 4 ? '😍' : c.sat >= 3 ? '😊' : c.sat >= 2 ? '😐' : '😠', c.x, 1.45, c.z);
+      sfx(c.sat >= 3 ? 'happy' : c.sat >= 2 ? 'meh' : 'grumble');
     }
     if (this.zoom < CLOSE_ZOOM - 0.3) this.flyTo(CLOSE_ZOOM, c ? { x: c.x, z: c.z } : null, 0.8);
     this.updateFollowTag();
@@ -1329,8 +1331,11 @@ export class TycoonScene extends THREE.Group {
       // Toucher la bulle 🧹 au-dessus d'un papier, ou sa case
       const bubbles = [...this.litterMeshes.values()].map((g) => g.userData.icon as THREE.Object3D);
       const b = this.ray.intersectObjects(bubbles, false)[0];
-      if (b) return this.hooks.tap({ cell, itemId: null, kind: null, litter: b.object.userData.cell as Cell });
-      if (cell && this.litterMeshes.has(`${cell.x},${cell.z}`)) return this.hooks.tap({ cell, itemId: null, kind: null, litter: cell });
+      const lit = b ? (b.object.userData.cell as Cell) : cell && this.litterMeshes.has(`${cell.x},${cell.z}`) ? cell : null;
+      if (lit) {
+        sfx('tap');
+        return this.hooks.tap({ cell, itemId: null, kind: null, litter: lit });
+      }
     }
     if (!this.overlay.visible) {
       const people = [...this.bodies.entries()].filter(([, b]) => b.root.userData.kind !== 'vip');
@@ -1362,7 +1367,10 @@ export class TycoonScene extends THREE.Group {
       let o: THREE.Object3D | null = hit.object;
       while (o && !o.userData.kind) o = o.parent;
       if (o) {
-        if (!this.overlay.visible) gsap.fromTo(o.scale, { y: 1.12 }, { y: 1, duration: 0.35, ease: 'back.out(3)' });
+        if (!this.overlay.visible) {
+          gsap.fromTo(o.scale, { y: 1.12 }, { y: 1, duration: 0.35, ease: 'back.out(3)' });
+          if (o.userData.kind !== 'deco') sfx('tap');
+        }
         if (!this.overlay.visible && o.userData.kind === 'deco') this.pokePlant(o);
         this.hooks.tap({ cell, itemId: (o.userData.itemId as string) ?? null, kind: o.userData.kind as FixtureKind });
         return;
@@ -1408,14 +1416,21 @@ export class TycoonScene extends THREE.Group {
         const till = this.sim.map.fixtures.find((f) => f.kind === 'counter')!.cells[0];
         this.sale(till.x + 0.5, till.z + 0.4, this.hooks.sell(e.item));
         this.popTill(till.x + 0.5, till.z + 0.45);
+        sfx('coin');
       }
       else if (e.t === 'thought') this.think(e.id, e.kind);
       else if (e.t === 'litter') {
         this.addLitter(e.x, e.z);
+        sfx('drop');
         this.hooks.littered?.();
       }
-      else if (e.t === 'cleaned') this.removeLitter(e.x, e.z);
-      else if (e.t === 'vip') this.hooks.vipArrived?.(e.id);
+      else if (e.t === 'cleaned') {
+        this.removeLitter(e.x, e.z);
+        sfx('sweep');
+      } else if (e.t === 'vip') {
+        sfx('fanfare');
+        this.hooks.vipArrived?.(e.id);
+      }
       else if (e.t === 'done') this.hooks.taskDone?.(e.task, e.ok);
     }
     this.sim.events.length = 0;
@@ -1531,10 +1546,12 @@ export class TycoonScene extends THREE.Group {
       // L'enseigne se balance, des étincelles en sortent
       gsap.fromTo(o.rotation, { z: 0.09 }, { z: 0, duration: 1.4, ease: 'elastic.out(1.2, 0.25)' });
       ['✨', '💜', '✨'].forEach((e, i) => this.emote(e, p.x + (i - 1) * 0.5, p.y + 0.2, p.z + 0.2, i * 0.12));
+      sfx('sparkle');
     } else if (kind === 'poster') {
       const base = (o.userData.baseRot ??= o.rotation.z) as number;
       gsap.fromTo(o.rotation, { z: base + 0.22 }, { z: base, duration: 1.2, ease: 'elastic.out(1.1, 0.3)' });
       this.emote(['⭐', '🏆', '🔁', '🌟'][Math.floor(Math.random() * 4)], p.x, p.y + 0.2, p.z + 0.15);
+      sfx('swish');
     } else if (kind === 'sconce') {
       // On l'éteint ou on la rallume
       const off = !(o.userData.off as boolean);
@@ -1544,15 +1561,20 @@ export class TycoonScene extends THREE.Group {
       gsap.to(halo.material, { opacity: off ? 0 : 0.5, duration: 0.25 });
       gsap.to(shade.material, { emissiveIntensity: off ? 0.05 : 0.9, duration: 0.25 });
       this.emote(off ? '🌙' : '💡', p.x, p.y + 0.15, p.z + 0.2);
+      sfx('click');
     } else if (kind === 'window') {
       // Les rideaux s'agitent, un oiseau passe
       o.traverse((c) => {
         if (c.name === 'curtain') gsap.fromTo(c.scale, { x: 1.1, z: 1.5 }, { x: 0.6, z: 1, duration: 1.1, ease: 'elastic.out(1, 0.3)' });
       });
-      this.emote(Math.random() < 0.5 ? '🐦' : '☀️', p.x + 0.2, p.y + 0.1, p.z);
+      const bird = Math.random() < 0.5;
+      this.emote(bird ? '🐦' : '☀️', p.x + 0.2, p.y + 0.1, p.z);
+      sfx('swish');
+      if (bird) sfx('tweet', 0.25);
     } else if (kind === 'door') {
       this.doorKick = 1.6;
       this.emote('🔔', p.x + 0.3, 1.9, p.z);
+      sfx('bell');
     }
   }
 
@@ -1563,6 +1585,7 @@ export class TycoonScene extends THREE.Group {
     new THREE.Box3().setFromObject(o).getCenter(c);
     this.world.worldToLocal(c);
     ['💚', '🍃'].forEach((e, i) => this.emote(e, c.x + (i - 0.5) * 0.3, 1.1, c.z, i * 0.15));
+    sfx('rustle');
   }
 
   /** Ton personnage te fait signe (saut et tour sur lui-même). */
@@ -1572,6 +1595,7 @@ export class TycoonScene extends THREE.Group {
     this.reactBody(b, 'cheer');
     const pl = this.sim.player;
     this.emote(['👋', '😄', '⭐'][Math.floor(Math.random() * 3)], pl.x, 1.6, pl.z);
+    sfx('boing');
   }
 
   /** La porte s'ouvre quand quelqu'un est tout près (dedans ou dehors), se referme ensuite. */

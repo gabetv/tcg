@@ -6,6 +6,7 @@ import { FLOORS, UPGRADES, WALLS, cardDisplayIncome, incomePerSecond, sellValue,
 import type { ShopPanel } from '../hub/ShopPanel';
 import { STARS, el, fmt, fmt1, fmtDuration } from '../hub/dom';
 import { ui } from '../ui';
+import { setSound, sfx, soundOn } from '../audio/sfx';
 import {
   GRID_DEFS,
   canPlace,
@@ -182,6 +183,16 @@ export class TycoonPanel {
         },
       });
     this.menu.prepend(own('👥 Personnel', () => this.openStaff()), own('📊 Bilan du jour', () => this.openStats()));
+    // Couper ou remettre les bruitages (le menu reste ouvert pour voir le changement)
+    const soundBtn = el('button', { class: 'wide' });
+    const soundLabel = () => (soundBtn.textContent = soundOn() ? '🔊 Son : activé' : '🔇 Son : coupé');
+    soundLabel();
+    soundBtn.addEventListener('click', () => {
+      setSound(!soundOn());
+      soundLabel();
+      sfx('tap');
+    });
+    this.menu.append(soundBtn);
     this.normal.append(
       el(
         'div',
