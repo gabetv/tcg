@@ -8,8 +8,16 @@ import {
   SIZES,
   attraction,
   canPlace,
+  LEVELS,
+  buildProgress,
   defaultGrid,
   expand,
+  expandBlock,
+  finishBuild,
+  newCells,
+  rushBuild,
+  rushCost,
+  startExpand,
   expandCost,
   findSpot,
   footprint,
@@ -105,7 +113,7 @@ describe('plan de la boutique', () => {
     expect(Number.isFinite(itemCost(layoutOf(s), 'plante'))).toBe(false);
   });
 
-  it('agrandir : vers l’avant, par crans, jusqu’à 12 × 14', () => {
+  it('agrandir : vers l’avant, par crans, jusqu’à 14 × 16', () => {
     const s = rich();
     for (let i = 1; i < SIZES.length; i++) {
       expect(expand(s)).toBe(true);
@@ -192,5 +200,47 @@ describe('plan de la boutique', () => {
       { x: 1, z: 1 },
       { x: 1, z: 2 },
     ]);
+  });
+
+  it('les travaux d’agrandissement : rang demandé, durée en temps réel, finir plus tôt', () => {
+    const s = rich();
+    const t0 = 1_000_000;
+    // Niveau 1 : pas de rang demandé, 30 s de travaux ; la boutique garde sa taille pendant ce temps
+    expect(startExpand(s, t0)).toEqual({ ok: true });
+    expect(s.coins).toBe(1e9 - 50000);
+    expect([s.grid!.w, s.grid!.d]).toEqual([8, 10]);
+    expect(expandBlock(s)).toBe('Travaux déjà en cours');
+    expect(buildProgress(s.grid!, t0 + 15000)).toBeCloseTo(0.5, 5);
+    expect(finishBuild(s, t0 + 29000)).toBe(false);
+    expect(finishBuild(s, t0 + 30000)).toBe(true);
+    expect([s.grid!.w, s.grid!.d]).toEqual([LEVELS[1].w, LEVELS[1].d]);
+    expect(s.grid!.build).toBeUndefined();
+    // Niveau 2 : il faut le rang 1
+    expect(expandBlock(s)).toMatch(/Rang .* requis/);
+    expect(startExpand(s, t0).ok).toBe(false);
+    s.prestige = { xp: 120, level: 1, seen: 1 };
+    expect(startExpand(s, t0)).toEqual({ ok: true });
+    // Finir tout de suite : 30 % du prix pour ce qu'il reste (ici la moitié)
+    const half = t0 + LEVELS[2].mins * 30000;
+    expect(rushCost(s.grid!, half)).toBe(16500);
+    const before = s.coins;
+    expect(rushBuild(s, half)).toBe(true);
+    expect(s.coins).toBe(before - 16500);
+    expect([s.grid!.w, s.grid!.d]).toEqual([10, 12]);
+    // Les cases gagnées : deux colonnes à droite
+    expect(newCells({ w: 8, d: 12 }, { w: 10, d: 12 })).toHaveLength(24);
+  });
+
+  it('chaque agrandissement fait venir un peu plus de monde, et les travaux survivent à la sauvegarde', () => {
+    const s = rich();
+    const a0 = attraction(layoutOf(s));
+    expand(s);
+    expect(attraction(layoutOf(s))).toBeCloseTo(a0 + 0.05, 5);
+    s.prestige = { xp: 120, level: 1, seen: 1 };
+    expect(startExpand(s, 1000).ok).toBe(true);
+    const back = economyFromJSON(JSON.parse(JSON.stringify(s)), 2000);
+    expect(back.grid!.build).toEqual({ to: 2, start: 1000, end: 1000 + 120000 });
+    expect(finishBuild(back, 1000 + 120000)).toBe(true);
+    expect([back.grid!.w, back.grid!.d]).toEqual([10, 12]);
   });
 });

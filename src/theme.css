@@ -600,3 +600,16 @@ button.tuto-skip {
   padding: 6px 10px;
   font-size: 12px;
 }
+
+/* Agrandir la boutique */
+.tb-build-t {
+  font-weight: 700;
+  margin: 6px 0 4px;
+}
+button.tb-grow-btn {
+  min-height: 48px;
+  margin: 4px 0 2px;
+}
+.rank-row.locked {
+  opacity: 0.42;
+}

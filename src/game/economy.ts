@@ -126,6 +126,8 @@ export interface GridLayout {
   d: number;
   items: GridItem[];
   next: number;
+  /** Agrandissement en cours : niveau visé (indice dans LEVELS), début et fin des travaux (ms) */
+  build?: { to: number; start: number; end: number };
 }
 
 export function newEconomy(now: number): EconomyState {
@@ -352,6 +354,9 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
       w: Math.min(16, Math.max(8, Math.floor(num(g.w, 8)))),
       d: Math.min(16, Math.max(10, Math.floor(num(g.d, 10)))),
       next: Math.floor(num(g.next, 1)),
+      ...(g.build && typeof g.build === 'object' && Number.isFinite(g.build.to)
+        ? { build: { to: Math.min(15, Math.max(1, Math.floor(g.build.to))), start: num(g.build.start, 0), end: num(g.build.end, 0) } }
+        : {}),
       items: g.items
         .filter((it) => it && typeof it === 'object' && kinds.includes(it.kind) && typeof it.id === 'string')
         .map((it) => ({

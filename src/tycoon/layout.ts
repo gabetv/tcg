@@ -4,6 +4,7 @@
 import type { Collection } from '../game/collection';
 import { FURNITURE, type EconomyState, type GridItem, type GridKind, type GridLayout } from '../game/economy';
 import { Grid, type Cell } from './grid';
+import { RANKS } from './rank';
 import type { Fixture, ShopMap } from './sim';
 
 const row = (x0: number, x1: number, z: number) => Array.from({ length: x1 - x0 + 1 }, (_, i) => ({ x: x0 + i, z }));
@@ -15,15 +16,34 @@ export const COUNTER: Cell[] = row(5, 6, 1);
 /** Le personnel se tient derrière le comptoir. */
 export const STAFF: Cell[] = COUNTER.map((c) => ({ x: c.x, z: c.z - 1 }));
 export const QUEUE: Cell[] = col(5, 2, 6);
-/** Tailles successives quand on agrandit (on gagne d'abord en profondeur, côté vitrine). */
-export const SIZES: [number, number][] = [
-  [8, 10],
-  [8, 12],
-  [10, 12],
-  [10, 14],
-  [12, 14],
+/** Un niveau de la boutique : sa taille, son nom, le rang demandé et la durée des travaux. */
+export interface LevelDef {
+  w: number;
+  d: number;
+  name: string;
+  icon: string;
+  /** Rang de la boutique demandé pour lancer les travaux */
+  rank: number;
+  /** Durée des travaux (minutes, temps réel : ils avancent aussi quand tu n'es pas là) */
+  mins: number;
+}
+
+/** Niveaux successifs quand on agrandit (on gagne tour à tour deux rangées, puis deux colonnes). */
+export const LEVELS: LevelDef[] = [
+  { w: 8, d: 10, name: 'Petite boutique', icon: '🏠', rank: 0, mins: 0 },
+  { w: 8, d: 12, name: 'Boutique', icon: '🏪', rank: 0, mins: 0.5 },
+  { w: 10, d: 12, name: 'Belle boutique', icon: '🛍️', rank: 1, mins: 2 },
+  { w: 10, d: 14, name: 'Grande boutique', icon: '🏬', rank: 2, mins: 5 },
+  { w: 12, d: 14, name: 'Magasin', icon: '🏢', rank: 3, mins: 10 },
+  { w: 12, d: 16, name: 'Grand magasin', icon: '🏛️', rank: 4, mins: 20 },
+  { w: 14, d: 16, name: 'Palais des cartes', icon: '🏰', rank: 5, mins: 30 },
 ];
+export const SIZES: [number, number][] = LEVELS.map((l) => [l.w, l.d]);
 export const EXPAND_COST: [number, number] = [50000, 2.2];
+/** Chaque agrandissement fait venir 5 % de clients en plus (plus de vitrine sur la rue). */
+export const EXPAND_CROWD = 0.05;
+/** Finir les travaux tout de suite : 30 % du prix pour ce qu'il reste à faire. */
+export const RUSH_SHARE = 0.3;
 
 export interface GridDef {
   label: string;
@@ -179,20 +199,87 @@ export function removeItem(s: EconomyState, id: string): PlaceResult & { refund?
   return { ok: true, refund };
 }
 
+/** Niveau actuel de la boutique (0 = taille de départ). */
+export function sizeLevel(g: GridLayout) {
+  return Math.max(0, SIZES.findIndex(([w, d]) => w === g.w && d === g.d));
+}
+
 export function expandCost(g: GridLayout) {
   const i = SIZES.findIndex(([w, d]) => w === g.w && d === g.d);
   if (i < 0 || i >= SIZES.length - 1) return Infinity;
   return Math.round(EXPAND_COST[0] * EXPAND_COST[1] ** i);
 }
 
-/** Agrandit la boutique d'un cran (vers l'avant : les murs du fond et la porte ne bougent pas). */
+/** Pourquoi on ne peut pas lancer l'agrandissement suivant (null : on peut). */
+export function expandBlock(s: EconomyState): string | null {
+  const g = layoutOf(s);
+  if (g.build) return 'Travaux déjà en cours';
+  const cost = expandCost(g);
+  if (!Number.isFinite(cost)) return 'Taille maximum';
+  const next = LEVELS[sizeLevel(g) + 1];
+  if ((s.prestige?.level ?? 0) < next.rank) return `Rang « ${RANKS[next.rank].name} » requis`;
+  if (s.coins < cost) return 'Pas assez de pièces';
+  return null;
+}
+
+/** Les cases que gagnera (ou que vient de gagner) la boutique en passant de `from` à `to`. */
+export function newCells(from: { w: number; d: number }, to: { w: number; d: number }): Cell[] {
+  const out: Cell[] = [];
+  for (let z = 0; z < to.d; z++) for (let x = 0; x < to.w; x++) if (x >= from.w || z >= from.d) out.push({ x, z });
+  return out;
+}
+
+/** Lance les travaux du niveau suivant (payés tout de suite). La boutique reste ouverte pendant ce temps. */
+export function startExpand(s: EconomyState, now: number): PlaceResult {
+  const why = expandBlock(s);
+  if (why) return { ok: false, why };
+  const g = layoutOf(s);
+  const to = sizeLevel(g) + 1;
+  s.coins -= expandCost(g);
+  g.build = { to, start: now, end: now + LEVELS[to].mins * 60000 };
+  return { ok: true };
+}
+
+/** Avancée des travaux (0..1), null s'il n'y en a pas. */
+export function buildProgress(g: GridLayout, now: number) {
+  const b = g.build;
+  if (!b) return null;
+  return b.end <= b.start ? 1 : Math.min(1, Math.max(0, (now - b.start) / (b.end - b.start)));
+}
+
+/** Les travaux sont finis : la boutique prend sa nouvelle taille. Renvoie true si c'est le cas maintenant. */
+export function finishBuild(s: EconomyState, now: number): boolean {
+  const g = layoutOf(s);
+  if (!g.build || now < g.build.end) return false;
+  [g.w, g.d] = SIZES[Math.min(SIZES.length - 1, g.build.to)];
+  delete g.build;
+  return true;
+}
+
+/** Prix pour finir les travaux tout de suite (proportionnel à ce qu'il reste). */
+export function rushCost(g: GridLayout, now: number) {
+  const p = buildProgress(g, now);
+  if (p === null || p >= 1) return 0;
+  const paid = Math.round(EXPAND_COST[0] * EXPAND_COST[1] ** (g.build!.to - 1));
+  return Math.max(100, Math.ceil((paid * RUSH_SHARE * (1 - p)) / 100) * 100);
+}
+
+export function rushBuild(s: EconomyState, now: number): boolean {
+  const g = layoutOf(s);
+  const cost = rushCost(g, now);
+  if (!g.build || s.coins < cost) return false;
+  s.coins -= cost;
+  g.build.end = now;
+  return finishBuild(s, now);
+}
+
+/** Agrandit d'un cran tout de suite, sans rang ni travaux (tests, outils). */
 export function expand(s: EconomyState): boolean {
   const g = layoutOf(s);
   const cost = expandCost(g);
-  if (!Number.isFinite(cost) || s.coins < cost) return false;
-  const i = SIZES.findIndex(([w, d]) => w === g.w && d === g.d);
+  if (!Number.isFinite(cost) || s.coins < cost || g.build) return false;
   s.coins -= cost;
-  [g.w, g.d] = SIZES[i + 1];
+  [g.w, g.d] = SIZES[sizeLevel(g) + 1];
   return true;
 }
 
@@ -218,7 +305,7 @@ export const isShownOnGrid = (s: EconomyState, num: number) => layoutOf(s).items
 export function attraction(g: GridLayout) {
   const r = count(g, 'rayon');
   const rayons = r >= 4 ? 1 + 0.08 * (r - 4) : 1 - 0.12 * (4 - r);
-  return rayons + 0.03 * Math.min(PLANTS_MAX, count(g, 'plante'));
+  return rayons + 0.03 * Math.min(PLANTS_MAX, count(g, 'plante')) + EXPAND_CROWD * sizeLevel(g);
 }
 
 /** Recharge un plan sauvegardé : on repose les meubles un par un, ceux qui ne tiennent plus sont rendus (remboursés). */

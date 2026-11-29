@@ -5,8 +5,9 @@ import { mulberry32 } from '../game/rng';
 import type { Stage } from '../scene/stage';
 import type { GridItem, GridLayout } from '../game/economy';
 import type { Cell } from './grid';
-import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid } from './layout';
+import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid, SIZES, newCells } from './layout';
 import { craftItem, floorTexture as decorFloor, makeCounter, makeSign, wallpaper } from './decor';
+import { makeSite, type Site } from './site';
 import { crown, dioramaBase, freeRuns, makePoster, makeSconce, makeWindow, sunPatch } from './dressing';
 import { bubbleMat, makeLitter } from './litter';
 import { sfx } from '../audio/sfx';
@@ -23,6 +24,8 @@ export interface TapHit {
   customerId?: number;
   /** Un papier touché (ramassé) */
   litter?: Cell;
+  /** Le chantier d'agrandissement touché */
+  site?: boolean;
 }
 
 /** Ce que la scène demande à la boutique (économie, interface). */
@@ -299,6 +302,13 @@ export class TycoonScene extends THREE.Group {
   private readonly emptyMat = new THREE.SpriteMaterial({ map: labelTexture('⚠️ VIDE', '#e2574c', '#fff'), depthWrite: false, transparent: true });
   private readonly smileGeo = new THREE.TorusGeometry(0.035, 0.008, 6, 12, Math.PI);
   private roomSize = '';
+  /** Cases où l'on marche et où l'on pose (la pièce peut être plus grande pendant les travaux) */
+  private usable = { w: 8, d: 10 };
+  /** Chantier d'agrandissement en cours */
+  private site: Site | null = null;
+  private siteKey = '';
+  private siteBuild: { start: number; end: number } | null = null;
+  private builder: { b: Body; x: number; z: number; to: number; heading: number; moving: boolean; wait: number; knock: number } | null = null;
   private readonly mats = new Map<number, THREE.MeshStandardMaterial>();
   private tapStart: { x: number; y: number } | null = null;
 
@@ -381,15 +391,102 @@ export class TycoonScene extends THREE.Group {
   /** Le plan change : pièce (si la taille a changé), meubles, et chemins des clients. */
   setLayout(g: GridLayout) {
     this.sim.setMap(mapFromGrid(g));
-    const size = `${g.w}x${g.d}`;
-    if (size !== this.roomSize) {
+    // Pendant les travaux, la pièce a déjà sa nouvelle taille : le chantier occupe les cases gagnées
+    const [tw, td] = g.build ? SIZES[g.build.to] : [g.w, g.d];
+    const size = `${tw}x${td}`;
+    const usableChanged = this.usable.w !== g.w || this.usable.d !== g.d;
+    this.usable = { w: g.w, d: g.d };
+    if (size !== this.roomSize || usableChanged) {
+      const grew = size !== this.roomSize;
       this.roomSize = size;
-      this.buildRoom(g.w, g.d);
-      this.world.position.set(-g.w / 2, 0, -g.d / 2); // la vue se recentre sur la boutique agrandie
-      this.clampPan();
-      if (this.visible) this.layout();
+      this.buildRoom(tw, td);
+      if (grew) {
+        this.world.position.set(-tw / 2, 0, -td / 2); // la vue se recentre sur la boutique agrandie
+        this.clampPan();
+        if (this.visible) this.layout();
+      }
     }
+    this.buildSite(g);
     this.buildFurniture(g);
+  }
+
+  /** Taille de la pièce affichée (chantier compris). */
+  private roomDims() {
+    const [w, d] = this.roomSize.split('x').map(Number);
+    return w && d ? { w, d } : { w: this.sim.map.w, d: this.sim.map.d };
+  }
+
+  /** Le chantier apparaît au début des travaux et s'efface à la fin (avec son ouvrier). */
+  private buildSite(g: GridLayout) {
+    const key = g.build ? `${g.w}x${g.d}>${g.build.to}` : '';
+    this.siteBuild = g.build ?? null;
+    if (key === this.siteKey) return;
+    this.siteKey = key;
+    if (this.site) {
+      const old = this.site.group;
+      this.site = null;
+      gsap.to(old.scale, { y: 0.01, duration: 0.4, ease: 'power2.in', onComplete: () => this.world.remove(old) });
+    }
+    if (this.builder) {
+      const b = this.builder.b.root;
+      this.builder = null;
+      gsap.to(b.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.3, onComplete: () => this.world.remove(b) });
+    }
+    if (!g.build) return;
+    const [tw, td] = SIZES[g.build.to];
+    this.site = makeSite(newCells(g, { w: tw, d: td }));
+    this.world.add(this.site.group);
+    gsap.from(this.site.group.scale, { y: 0.01, duration: 0.5, ease: 'back.out(2)' });
+    const { a } = this.site.lane;
+    this.builder = { b: this.makeBody({ look: 0.45 }, 'builder'), x: a.x, z: a.z, to: 0.5, heading: 0, moving: false, wait: 1, knock: 0 };
+  }
+
+  /** La caméra va voir le chantier (début des travaux). */
+  showSite() {
+    if (!this.site || !this.visible) return;
+    const room = this.roomDims();
+    // À mi-chemin entre le centre de la pièce et le chantier : on voit les deux
+    this.flyTo(this.autoZoom * 0.85, { x: (room.w / 2 + this.site.center.x) / 2, z: (room.d / 2 + this.site.center.z) / 2 }, 1.1);
+  }
+
+  /** L'ouvrier va et vient le long de la rubalise et tape du marteau ; la pancarte suit l'avancée. */
+  private updateSite(dt: number) {
+    if (!this.site || !this.siteBuild) return;
+    const b = this.siteBuild;
+    const now = Date.now();
+    const p = b.end <= b.start ? 1 : Math.min(1, Math.max(0, (now - b.start) / (b.end - b.start)));
+    const s = Math.max(0, Math.ceil((b.end - now) / 1000));
+    const k = 3.3 - 1.4 * this.closeness();
+    this.site.sign.scale.set(k, k * (136 / 384), 1);
+    this.site.label(p, s <= 0 ? 'C’est presque fini…' : s < 60 ? `encore ${s} s` : `encore ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`);
+    const w = this.builder;
+    if (!w) return;
+    const { a, b: e } = this.site.lane;
+    const tx = a.x + (e.x - a.x) * w.to;
+    const tz = a.z + (e.z - a.z) * w.to;
+    const dx = tx - w.x;
+    const dz = tz - w.z;
+    const dist = Math.hypot(dx, dz);
+    w.moving = dist > 0.05 && w.wait <= 0;
+    if (w.moving) {
+      const step = Math.min(dist, dt * 1.1);
+      w.x += (dx / dist) * step;
+      w.z += (dz / dist) * step;
+      w.heading = Math.atan2(dx, dz);
+    } else {
+      // Au travail, tourné vers le fond du chantier
+      if (w.wait <= 0) w.wait = 2.5 + Math.random() * 2.5;
+      w.wait -= dt;
+      w.heading = this.site.lane.a.z === this.site.lane.b.z ? 0 : Math.PI / 2;
+      w.knock -= dt;
+      if (w.knock <= 0) {
+        w.knock = 0.42;
+        if (this.visible) sfx('hammer');
+        if (Math.random() < 0.18) this.emote(Math.random() < 0.5 ? '🔨' : '💨', w.x, 1.2, w.z + 0.2);
+      }
+      if (w.wait <= 0) w.to = Math.random();
+    }
+    this.pose(w.b, { x: w.x, z: w.z, heading: w.heading, moving: w.moving, speed: 1.2 }, dt, !w.moving);
   }
 
   /** Des cases s'illuminent en jaune puis s'éteignent (meuble posé, rangées gagnées) ; le meuble fait un petit saut. */
@@ -441,17 +538,18 @@ export class TycoonScene extends THREE.Group {
     this.key.target.position.set(w / 2, 0, d / 2);
     // Ombres portées des meubles : une seule couche peinte au sol (recalculée quand le plan change)
     this.shade.geometry.dispose();
-    this.shade.geometry = new THREE.PlaneGeometry(w, d);
+    const { w: uw, d: ud } = this.usable;
+    this.shade.geometry = new THREE.PlaneGeometry(uw, ud);
     this.shade.rotation.x = -Math.PI / 2;
-    this.shade.position.set(w / 2, 0.012, d / 2);
+    this.shade.position.set(uw / 2, 0.012, ud / 2);
     this.shade.renderOrder = 1;
     this.room.add(this.shade);
     // Quadrillage du mode Aménager
     this.overlay.material.map?.dispose();
-    this.overlay.material.map = gridTexture(w, d);
+    this.overlay.material.map = gridTexture(uw, ud);
     this.overlay.material.needsUpdate = true;
-    this.overlay.scale.set(w, d, 1);
-    this.overlay.position.set(w / 2, 0.01, d / 2);
+    this.overlay.scale.set(uw, ud, 1);
+    this.overlay.position.set(uw / 2, 0.01, ud / 2);
 
     // Murs du fond (x = 0 et z = 0) : papier peint, lambris en bois clair, cimaise dorée ; porte dans le mur de gauche
     const paperZ = new THREE.MeshStandardMaterial({ map: wallpaper(w, WALL_H, this.theme.wall), roughness: 0.9 });
@@ -826,10 +924,10 @@ export class TycoonScene extends THREE.Group {
    * Un personnage : client (tenue pastel), collectionneur (doré + couronne),
    * employé (casquette + tablier de la couleur de son métier).
    */
-  private makeBody(c: { look: number }, kind: 'client' | 'vip' | 'cleaner' | 'stocker' | 'cashier' | 'player' = 'client'): Body {
+  private makeBody(c: { look: number }, kind: 'client' | 'vip' | 'cleaner' | 'stocker' | 'cashier' | 'player' | 'builder' = 'client'): Body {
     const root = new THREE.Group();
     const bob = new THREE.Group();
-    const STAFF_COLORS = { cleaner: 0x3aa76d, stocker: 0xd0874a, cashier: 0xd8708a, player: 0x7a52a0 };
+    const STAFF_COLORS = { cleaner: 0x3aa76d, stocker: 0xd0874a, cashier: 0xd8708a, player: 0x7a52a0, builder: 0xf08a3c };
     const color = kind === 'vip' ? 0xe6b23a : kind === 'player' ? 0x7a52a0 : kind === 'client' ? OUTFITS[Math.floor(c.look * OUTFITS.length)] : 0xf4f0ea;
     const outfit = new THREE.MeshStandardMaterial({ color, roughness: kind === 'vip' ? 0.35 : 0.7, metalness: kind === 'vip' ? 0.4 : 0 });
     const skin = new THREE.MeshStandardMaterial({ color: SKINS[Math.floor(((c.look * 7.31) % 1) * SKINS.length)], roughness: 0.6 });
@@ -944,6 +1042,20 @@ export class TycoonScene extends THREE.Group {
       star.position.set(0, 0.44, 0.15);
       star.scale.set(1, 1, 0.4);
       bob.add(hat, brim, star);
+    } else if (kind === 'builder') {
+      // Casque de chantier jaune (calotte + visière) et gilet orange à bandes claires
+      const yellow = new THREE.MeshStandardMaterial({ color: 0xf6c84a, roughness: 0.4 });
+      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), yellow);
+      helmet.position.y = 0.68;
+      const peak = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.025, 18), yellow);
+      peak.position.set(0, 0.685, 0.03);
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.36), yellow);
+      ridge.position.y = 0.86;
+      const vest = new THREE.Mesh(this.apronGeo, new THREE.MeshStandardMaterial({ color: 0xf08a3c, roughness: 0.6 }));
+      vest.position.set(0, 0.36, 0.14);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.035, 0.045), new THREE.MeshStandardMaterial({ color: 0xf8f4d8, roughness: 0.3 }));
+      band.position.set(0, 0.36, 0.145);
+      bob.add(helmet, peak, ridge, vest, band);
     } else if (kind !== 'client') {
       const tint = new THREE.MeshStandardMaterial({ color: STAFF_COLORS[kind], roughness: 0.6 });
       const capModel = kitPart('cap');
@@ -1093,7 +1205,7 @@ export class TycoonScene extends THREE.Group {
    * (les coins gauche/droite débordent, on glisse pour les voir). Le zoom au doigt part de là.
    */
   private layout() {
-    const { w, d } = this.sim.map;
+    const { w, d } = this.roomDims();
     const diag = (w + d) / Math.SQRT2;
     const { top, bottom } = this.freeArea();
     const ppu = this.stage.view.pxPerUnit;
@@ -1174,7 +1286,8 @@ export class TycoonScene extends THREE.Group {
     this.stopAnim();
     this.userZoomed = true;
     const from = this.world.position.clone();
-    const to = cell ? new THREE.Vector3(-cell.x, 0, -cell.z) : new THREE.Vector3(-this.sim.map.w / 2, 0, -this.sim.map.d / 2);
+    const room = this.roomDims();
+    const to = cell ? new THREE.Vector3(-cell.x, 0, -cell.z) : new THREE.Vector3(-room.w / 2, 0, -room.d / 2);
     const o = { z: this.zoom, k: 0 };
     this.anim = gsap.to(o, {
       z: zoom,
@@ -1334,6 +1447,11 @@ export class TycoonScene extends THREE.Group {
       // Toucher la bulle 🧹 au-dessus d'un papier, ou sa case
       const bubbles = [...this.litterMeshes.values()].map((g) => g.userData.icon as THREE.Object3D);
       const b = this.ray.intersectObjects(bubbles, false)[0];
+      // Le chantier : la fiche des travaux
+      if (this.site && this.ray.intersectObjects(this.site.pickables, false).length) {
+        sfx('tap');
+        return this.hooks.tap({ cell, itemId: null, kind: null, site: true });
+      }
       // La sonnette de la caisse : ton personnage y va
       if (this.tillBell && this.ray.intersectObject(this.tillBell, false).length) {
         sfx('tap');
@@ -1401,7 +1519,7 @@ export class TycoonScene extends THREE.Group {
   }
 
   private clampPan() {
-    const { w, d } = this.sim.map;
+    const { w, d } = this.roomDims();
     const p = this.world.position;
     // En vue rapprochée on peut aller voir chaque coin de la boutique
     const m = THREE.MathUtils.lerp(2, Math.max(w, d) / 2, THREE.MathUtils.clamp((this.zoom - 1.4) / (ZOOM_MAX - 1.4), 0, 1));
@@ -1507,6 +1625,7 @@ export class TycoonScene extends THREE.Group {
     }
     this.updatePlayer(dt);
     this.updateTillBell();
+    this.updateSite(dt);
     // Le vendeur derrière le comptoir, tourné vers les clients ; il s'active quand quelqu'un paie
     const level = this.hooks.cashierLevel?.() ?? 0;
     if (level > 0 && !this.cashierBody) this.cashierBody = this.makeBody({ look: 0.6 }, 'cashier');

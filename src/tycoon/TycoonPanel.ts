@@ -9,10 +9,20 @@ import { ui } from '../ui';
 import { buzz, setSound, sfx, soundOn } from '../audio/sfx';
 import { musicOn, setMusic } from '../audio/music';
 import {
+  EXPAND_COST,
+  EXPAND_CROWD,
   GRID_DEFS,
+  LEVELS,
+  buildProgress,
   canPlace,
-  expand,
+  expandBlock,
   expandCost,
+  finishBuild,
+  newCells,
+  rushBuild,
+  rushCost,
+  sizeLevel,
+  startExpand,
   findSpot,
   footprint,
   hideCardOn,
@@ -135,6 +145,8 @@ export class TycoonPanel {
   private lastThought = 0;
   /** Une annonce importante (mission accomplie) reste affichée jusqu'à cette heure */
   private importantUntil = 0;
+  /** Fiche Agrandir ouverte : ce qui bouge pendant les travaux */
+  private expandLive: { bar: HTMLElement; txt: HTMLElement; rush: HTMLButtonElement } | null = null;
   /** Explications données sur les papiers par terre (deux fois au plus) */
   private litterHints = 0;
   private sayTimer = 0;
@@ -189,7 +201,7 @@ export class TycoonPanel {
           f();
         },
       });
-    this.menu.prepend(own('👥 Personnel', () => this.openStaff()), own('📊 Bilan du jour', () => this.openStats()));
+    this.menu.prepend(own('📐 Agrandir la boutique', () => this.openExpand()), own('👥 Personnel', () => this.openStaff()), own('📊 Bilan du jour', () => this.openStats()));
     // Couper ou remettre les bruitages (le menu reste ouvert pour voir le changement)
     const soundBtn = el('button', { class: 'wide' });
     const soundLabel = () => (soundBtn.textContent = soundOn() ? '🔊 Son : activé' : '🔇 Son : coupé');
@@ -376,6 +388,7 @@ export class TycoonPanel {
   private tap(hit: TapHit) {
     if (this.editing) return this.tapEditing(hit);
     if (hit.customerId !== undefined) return this.openOffer(hit.customerId);
+    if (hit.site) return this.openExpand();
     if (hit.litter) {
       if (!this.scene?.sim.playerDo({ kind: 'clean', cell: hit.litter })) this.say('🧹 C’est déjà prévu');
       return;
@@ -705,16 +718,131 @@ export class TycoonPanel {
     this.renderEdit();
   }
 
-  private grow() {
-    const before = { w: this.grid.w, d: this.grid.d };
-    if (!expand(this.eco)) return this.say('✋ Pas assez de pièces');
-    const fresh: { x: number; z: number }[] = [];
-    for (let z = 0; z < this.grid.d; z++) for (let x = 0; x < this.grid.w; x++) if (x >= before.w || z >= before.d) fresh.push({ x, z });
-    this.say(`📐 La boutique fait maintenant ${this.grid.w} × ${this.grid.d} cases`);
+  // ---------- Agrandir la boutique ----------
+  private static mins(m: number) {
+    return m < 1 ? `${Math.round(m * 60)} s` : `${m} min`;
+  }
+
+  /** Lance les travaux du niveau suivant. */
+  private beginBuild() {
+    const r = startExpand(this.eco, Date.now());
+    if (!r.ok) return this.say(`✋ ${r.why}`);
+    const lv = LEVELS[this.grid.build!.to];
+    sfx('build');
+    buzz(30);
+    this.importantUntil = performance.now() + 5000;
+    this.say(`🚧 Les travaux commencent : ${lv.icon} ${lv.name} dans ${TycoonPanel.mins(lv.mins)}. La boutique reste ouverte !`, 5000);
     this.scene?.setLayout(this.grid);
-    this.scene?.flashCells(fresh);
     this.changed();
-    this.renderEdit();
+    if (this.editing) this.setEditing(false);
+    this.sheet.hidden = true;
+    this.scene?.showSite();
+  }
+
+  private rush() {
+    const before = { w: this.grid.w, d: this.grid.d };
+    if (!rushBuild(this.eco, Date.now())) return this.say('✋ Pas assez de pièces');
+    this.buildDone(before);
+  }
+
+  /** Fin des travaux (ici, ou pendant ton absence) : les nouvelles cases s'illuminent, on fête ça. */
+  private buildDone(before: { w: number; d: number }) {
+    const g = this.grid;
+    const i = sizeLevel(g);
+    const lv = LEVELS[i];
+    this.scene?.setLayout(g);
+    setTimeout(() => this.scene?.flashCells(newCells(before, g)), 350);
+    this.scene?.cheer();
+    sfx('fanfare');
+    buzz([40, 40, 120]);
+    ui.flash('#fff3c4', 0.4, 0.4);
+    this.importantUntil = performance.now() + 6000;
+    this.say(`${lv.icon} Travaux finis : ${lv.name} ! ${g.w} × ${g.d} cases, +${Math.round(i * EXPAND_CROWD * 100)} % de clients. Touche 🛠️ pour aménager la place gagnée.`, 6000);
+    this.changed();
+    if (this.expandLive && !this.sheet.hidden) this.openExpand();
+    if (this.editing) this.renderEdit();
+  }
+
+  /** Les niveaux de la boutique : où l'on en est, les travaux en cours, ce que demande le suivant. */
+  private openExpand() {
+    this.menu.hidden = true;
+    const g = this.grid;
+    const lvl = sizeLevel(g);
+    const cur = LEVELS[lvl];
+    const rank = prestigeOf(this.eco).level;
+    const top: HTMLElement[] = [];
+    this.expandLive = null;
+    if (g.build) {
+      const next = LEVELS[g.build.to];
+      const bar = el('div', { class: 'bar-fill tb-fill' });
+      const txt = el('p', { class: 'small' });
+      const rushBtn = el('button', { class: 'wide', onClick: () => this.rush() }) as HTMLButtonElement;
+      this.expandLive = { bar, txt, rush: rushBtn };
+      top.push(
+        el('p', { class: 'tb-build-t', text: `🚧 Travaux en cours : ${next.icon} ${next.name} (${next.w} × ${next.d})` }),
+        el('div', { class: 'bar' }, bar),
+        txt,
+        rushBtn,
+        el('p', { class: 'small muted', text: 'La boutique reste ouverte pendant les travaux, et ils avancent aussi quand tu n’es pas là.' }),
+      );
+    } else if (lvl < LEVELS.length - 1) {
+      const next = LEVELS[lvl + 1];
+      const cost = expandCost(g);
+      const why = expandBlock(this.eco);
+      top.push(
+        el('button', {
+          class: 'primary wide tb-grow-btn',
+          text: `📐 Agrandir · 🪙 ${fmt(cost)} · ⏱ ${TycoonPanel.mins(next.mins)}`,
+          disabled: !!why,
+          onClick: () => this.beginBuild(),
+        }),
+      );
+      if (why) top.push(el('p', { class: 'small tb-edit-msg ko', text: `✋ ${why}${why.startsWith('Pas assez') ? ` (il te manque 🪙 ${fmt(cost - this.eco.coins)})` : ''}` }));
+    } else top.push(el('p', { class: 'tb-build-t', text: '🎉 Ta boutique a sa taille maximum !' }));
+    const rows = LEVELS.map((L, i) => {
+      const got = i <= lvl;
+      const building = g.build?.to === i;
+      const cost = Math.round(EXPAND_COST[0] * EXPAND_COST[1] ** (i - 1));
+      const sub =
+        i === 0
+          ? `${L.w} × ${L.d} cases · taille de départ`
+          : [
+              `${L.w} × ${L.d} cases`,
+              `+${Math.round(i * EXPAND_CROWD * 100)} % de clients`,
+              got ? '' : building ? '🚧 en travaux' : `🪙 ${fmt(cost)} · ⏱ ${TycoonPanel.mins(L.mins)}`,
+              !got && rank < L.rank ? `⭐ rang « ${RANKS[L.rank].name} »` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+      return el(
+        'div',
+        { class: `row rank-row${got ? ' got' : ''}${i === lvl ? ' now' : ''}${!got && rank < L.rank ? ' locked' : ''}` },
+        el('span', { class: 'rank-ic', text: L.icon }),
+        el('div', {}, el('strong', { text: L.name }), el('div', { class: 'small muted', text: `${got ? '✓ ' : ''}${sub}` })),
+      );
+    });
+    this.showSheet([
+      el('h3', { text: `📐 ${cur.icon} ${cur.name}` }),
+      el('p', { class: 'small muted', text: `Ta boutique fait ${g.w} × ${g.d} cases.${lvl < LEVELS.length - 1 && !g.build ? ` Prochain niveau : ${LEVELS[lvl + 1].icon} ${LEVELS[lvl + 1].name}.` : ''} Plus grande, elle a de la place pour d’autres meubles et attire plus de clients.` }),
+      ...top,
+      ...rows,
+    ]);
+    this.updateExpandLive();
+  }
+
+  /** Avancée des travaux dans la fiche ouverte (sans la reconstruire : les boutons restent sous le doigt). */
+  private updateExpandLive() {
+    const live = this.expandLive;
+    if (!live || !live.bar.isConnected) return (this.expandLive = null);
+    const g = this.grid;
+    const p = buildProgress(g, Date.now());
+    if (p === null || !g.build) return;
+    const s = Math.max(0, Math.ceil((g.build.end - Date.now()) / 1000));
+    live.bar.style.width = `${Math.round(p * 100)}%`;
+    live.txt.textContent = `${Math.floor(p * 100)} % · encore ${s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`}`;
+    const cost = rushCost(g, Date.now());
+    live.rush.textContent = `⚡ Finir maintenant · 🪙 ${fmt(cost)}`;
+    live.rush.disabled = this.eco.coins < cost;
   }
 
   private renderEdit() {
@@ -772,14 +900,15 @@ export class TycoonPanel {
         );
       });
       const ec = expandCost(g);
+      const bp = buildProgress(g, Date.now());
       chips.push(
         el(
           'button',
-          { class: 'tb-cat', disabled: !Number.isFinite(ec), onClick: () => this.grow() },
-          el('span', { class: 'tb-cat-ico', text: '📐' }),
-          el('span', { class: 'tb-cat-name', text: 'Agrandir' }),
-          el('span', { class: 'tb-cat-fx', text: Number.isFinite(ec) ? '+2 rangées' : 'taille max' }),
-          el('span', { class: 'tb-cat-cost', text: Number.isFinite(ec) ? `🪙 ${fmt(ec)}` : 'max' }),
+          { class: 'tb-cat', onClick: () => this.openExpand() },
+          el('span', { class: 'tb-cat-ico', text: bp !== null ? '🚧' : '📐' }),
+          el('span', { class: 'tb-cat-name', text: bp !== null ? 'Travaux' : 'Agrandir' }),
+          el('span', { class: 'tb-cat-fx', text: bp !== null ? `${Math.floor(bp * 100)} %` : Number.isFinite(ec) ? LEVELS[sizeLevel(g) + 1].name : 'taille max' }),
+          el('span', { class: 'tb-cat-cost', text: bp !== null ? 'voir' : Number.isFinite(ec) ? `🪙 ${fmt(ec)}` : 'max' }),
         ),
       );
       rows.push(
@@ -895,7 +1024,7 @@ export class TycoonPanel {
   private openRank(justReached?: RankDef) {
     const p = prestigeOf(this.eco);
     const pr = rankProgress(this.eco);
-    const bar = el('i', { class: 'tb-fill' });
+    const bar = el('div', { class: 'bar-fill tb-fill' });
     bar.style.width = `${Math.round(pr.k * 100)}%`;
     const rows = RANKS.map((r, i) => {
       const got = p.level >= i;
@@ -1136,6 +1265,13 @@ export class TycoonPanel {
     const pr = rankProgress(this.eco);
     this.rankIcon.textContent = rankOf(this.eco).icon;
     this.rankFill.style.width = `${Math.round(pr.k * 100)}%`;
+    // Travaux d'agrandissement : finis (ici ou pendant ton absence) ?
+    const gl = this.grid;
+    if (gl.build) {
+      const before = { w: gl.w, d: gl.d };
+      if (finishBuild(this.eco, Date.now())) this.buildDone(before);
+      else this.updateExpandLive();
+    }
     // Un rang atteint pendant ton absence : on le fête au retour
     const pg = prestigeOf(this.eco);
     if (pg.seen < pg.level && !this.editing) this.celebrateRanks(RANKS.slice(pg.seen + 1, pg.level + 1));

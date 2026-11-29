@@ -412,3 +412,13 @@ Agents Haiku utilisés : 10 / 10
 ## Premier lancement guidé
 - Nouveaux joueurs seulement (`economy.tuto`) : 1) toucher un rayon, 2) ouvrir un carton, 3) la caisse et une vente, 4) ramasser un papier (un papier tombe exprès), puis où aller ensuite. Chaque étape se valide toute seule ; bouton « Passer ».
 - Vérifié dans le navigateur sur une sauvegarde neuve ; pas encore essayé sur un vrai téléphone, sons non écoutés.
+
+### Agrandir la boutique (travaux)
+- **7 niveaux** (`LEVELS`, `src/tycoon/layout.ts`) : Petite boutique 8×10 → Boutique 8×12 → Belle boutique 10×12 → Grande boutique 10×14 → Magasin 12×14 → Grand magasin 12×16 → Palais des cartes 14×16 ; prix 50 000 × 2,2ⁿ (jusqu'à 2,6 M)
+- **Rang demandé** : aucun pour le 1er, puis rang 1 à 5 de la boutique ; **+5 % de clients** par niveau (aussi pendant l'absence)
+- **Travaux en temps réel** : 30 s, 2, 5, 10, 20, 30 min ; la boutique reste ouverte et les travaux avancent en ton absence ; **⚡ Finir maintenant** = 30 % du prix × ce qu'il reste
+- **Chantier en 3D** (`src/tycoon/site.ts`) : la pièce prend sa nouvelle taille, les cases gagnées sont couvertes de planches, fermées par une rubalise, avec plots, briques, escabeau, sable, un ouvrier (casque jaune, gilet orange) qui va et vient et tape du marteau, et une pancarte « 🚧 Travaux 42 % · encore 1 min 20 » ; la caméra va voir le chantier au lancement
+- **Où** : ☰ › 📐 Agrandir la boutique, la tuile Agrandir du mode 🛠️ Aménager, ou toucher le chantier. Fin des travaux : cases qui s'illuminent, fanfare, message
+- Corrigé au passage : la barre d'avancée de la fiche des rangs ne s'affichait pas
+- 102 tests (2 nouveaux : travaux, rang, finir plus tôt, sauvegarde ; bonus de clients)
+

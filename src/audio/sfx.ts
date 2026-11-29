@@ -17,6 +17,8 @@ export type Sfx =
   | 'meh'
   | 'grumble'
   | 'fanfare'
+  | 'hammer'
+  | 'build'
   // Ouverture des boosters
   | 'rip'
   | 'tear'
@@ -36,7 +38,7 @@ let noiseBuf: AudioBuffer | null = null;
 let on = readPref();
 const last = new Map<Sfx, number>();
 /** Écart minimal entre deux fois le même son (s) : dix ventes d'un coup ne font pas un vacarme */
-const GAP: Partial<Record<Sfx, number>> = { coin: 0.14, drop: 0.5, ui: 0.05, rip: 0.045 };
+const GAP: Partial<Record<Sfx, number>> = { coin: 0.14, drop: 0.5, ui: 0.05, rip: 0.045, hammer: 0.3 };
 
 function readPref() {
   try {
@@ -149,6 +151,19 @@ export function sfx(name: Sfx, delay = 0, k = 1) {
   last.set(name, now);
   const t = now + delay;
   switch (name) {
+    case 'hammer':
+      // Petit coup de marteau, discret (il revient souvent)
+      noise(t, 0.05, { freq: 2400, q: 1.5, vol: 0.07 });
+      tone(330, t, 0.07, { type: 'triangle', to: 220, vol: 0.06 });
+      break;
+    case 'build':
+      // Les travaux commencent : trois coups puis une petite montée
+      [0, 0.16, 0.32].forEach((d) => {
+        noise(t + d, 0.06, { freq: 2200, q: 1.4, vol: 0.14 });
+        tone(300, t + d, 0.09, { type: 'triangle', to: 200, vol: 0.12 });
+      });
+      [523, 659, 784].forEach((f, i) => tone(f, t + 0.5 + i * 0.08, 0.22, { type: 'triangle', vol: 0.12 }));
+      break;
     case 'ui':
       tone(1400, t, 0.04, { type: 'triangle', vol: 0.08 });
       break;
