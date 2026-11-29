@@ -15,6 +15,11 @@ import { XP, addPrestige } from './rank';
 export const SALES = {
   /** Ventes par seconde à popularité 1 et prix conseillé, mesurées sur la simulation des clients (tycoon.test). */
   ref: 0.3,
+  /**
+   * Gain de la boutique de gestion : ×6 par rapport à la caisse de la boutique classique (on y joue
+   * activement ; à 0,25 pièce/s un booster demandait 13 h, il en faut ~2 au départ).
+   */
+  boost: 6,
   /** Part du prix de vente payée au fournisseur. */
   costShare: 0.4,
   /** Points de mesure du prix (× prix conseillé) … */
@@ -126,7 +131,7 @@ export function salesOf(s: EconomyState): SalesState {
 /** Multiplicateur d'affluence : 3,9 étoiles ≈ 1. */
 export const popularity = (rep: number) => 0.4 + 0.15 * rep;
 
-const basePrice = (s: EconomyState, owned: number) => incomePerSecond(s, owned) / (SALES.ref * (1 - SALES.costShare));
+const basePrice = (s: EconomyState, owned: number) => (SALES.boost * incomePerSecond(s, owned)) / (SALES.ref * (1 - SALES.costShare));
 /** Prix de vente d'un article de ce rayon. */
 export const unitPrice = (s: EconomyState, owned: number, it: GridItem) => basePrice(s, owned) * productOf(it).price * (it.price ?? 1);
 /** Prix conseillé (pour l'affichage du réglage). */

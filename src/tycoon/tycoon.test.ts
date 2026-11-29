@@ -138,7 +138,7 @@ describe('ventes', () => {
   };
   const totalCap = (s: ReturnType<typeof newEconomy>) => rayons(s).reduce((a, r) => a + rayonCap(s, r), 0);
 
-  it('au prix conseillé, le net des ventes de boosters vaut l’ancienne caisse', () => {
+  it('au prix conseillé, le net des ventes de boosters vaut ×6 l’ancienne caisse', () => {
     const s = newEconomy(0);
     salesOf(s).rep = 3.9;
     fillTo(s, 1);
@@ -146,7 +146,7 @@ describe('ventes', () => {
     const r = accrueSales(s, 0, 2 * HOUR);
     const cost = r.sold * unitCost(s, 0, rayons(s)[0]);
     const net = r.gained - cost;
-    const old = incomePerSecond(s, 0) * 2 * 3600;
+    const old = SALES.boost * incomePerSecond(s, 0) * 2 * 3600;
     expect(net / old).toBeGreaterThan(0.95 * popularity(3.9));
     expect(net / old).toBeLessThan(1.05 * popularity(3.9));
   });

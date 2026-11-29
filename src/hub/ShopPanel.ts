@@ -1,3 +1,4 @@
+import { SALES } from '../tycoon/sales';
 import gsap from 'gsap';
 import {
   ECO,
@@ -138,6 +139,11 @@ export class ShopPanel {
     if (!on && (this.open?.t === 'install' || this.open?.t === 'decor')) this.close();
   }
 
+  /** Une fiche de la boutique classique est ouverte (achats, améliorations) */
+  get sheetOpen() {
+    return !!this.open;
+  }
+
   close() {
     this.open = null;
     this.renderSheet();
@@ -166,6 +172,8 @@ export class ShopPanel {
     const owned = this.game.collection.owned;
     switch (id) {
       case 'counter':
+        // Boutique de gestion : ce que les ventes rapportent à l'heure (prix conseillé, boutique bien notée)
+        if (this.eco.mode === 'tycoon') return `≈ ${fmt(SALES.boost * (ECO.baseIncome + ECO.incomePerLevel * level) * 3600)} pièces/h de ventes`;
         return `+${fmt1(ECO.baseIncome + ECO.incomePerLevel * level)}/s de base`;
       case 'showcase':
         return `+${Math.round(owned * ECO.collectionBonus * (1 + 0.5 * level) * 100)} % (collection)`;

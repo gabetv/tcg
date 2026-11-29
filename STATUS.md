@@ -473,3 +473,11 @@ Suite : mains plus grosses (rayon 0,056) ; anneau de lumière satiné sur les ch
 - 🗺️ pour revenir à la vue d'ensemble (cadrage et champ de vision rétablis) ; passer en mode Aménager ressort de la vue
 - Vérifié dans le navigateur (gros plans rayon et vitrine, glisser, retour) ; pas sur un vrai téléphone
 
+### Audit des menus et gains de pièces
+Constats (téléphone 375 px) : menu ☰ de 15 lignes de texte qui sortait de l'écran par le haut, sans titre ni ✕ (fermeture seulement par ☰) ; ✕ des fiches qui défilait avec le contenu ; impossible de fermer en touchant à côté, et toucher la boutique derrière une fiche faisait agir ; fiche Comptoir incompréhensible (« +0,3/s de base ») ; gains : 0,25 pièce/s au départ, soit ~13 h pour un booster.
+- **Menu ☰ en tuiles illustrées** (3 par ligne, grosse icône), rangées par thème : Chaque jour (cadeau, commandes, missions), Ma boutique (agrandir, personnel, pub, aménager, décor, bilan), Collection (mes objets, boosters, boîte ×10, revendre), Améliorations (comptoir, coffre, fournisseur), Réglages (son, musique) ; titre « Menu » et ✕ toujours visibles, hauteur limitée avec défilement ; pastilles sur Cadeau et Commandes
+- **Fermer facilement** : fond voilé derrière le menu et toutes les fiches (aussi celles d'achat) — le toucher ferme, et la boutique ne reçoit pas ce toucher ; touche Échap ; ✕ plus grand (40 px) qui reste en haut quand on fait défiler
+- **Fiche Comptoir** en boutique de gestion : « ≈ 5 400 pièces/h de ventes » au lieu de « +0,3/s de base »
+- **Gains ×6 dans la boutique de gestion** (`SALES.boost`) : prix des articles ×6, donc ventes ×6 (au départ ~5 400 pièces/h au lieu de 900 : un booster en ~2 h ; améliorations, agrandissements et personnel 6× plus vite). La caisse de la boutique classique ne change pas (équilibrage sur 14 jours inchangé) ; ce qui est compté en minutes de revenu (pub, capsule, commandes) suit tout seul
+- 114 tests (le test « ventes = ancienne caisse » attend maintenant ×6)
+

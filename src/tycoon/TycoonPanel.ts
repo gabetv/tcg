@@ -137,10 +137,15 @@ export class TycoonPanel {
   private tipNext = false;
   /** Bouton des missions du jour (pastille = récompenses à récupérer) */
   /** Bouton ☰ : pastille quand une commande peut être livrée ou que le cadeau du jour attend */
-  private readonly menuBtn = el('button', { class: 'tb-more tb-missions', text: '☰', title: 'Achats et améliorations', onClick: () => (this.menu.hidden = !this.menu.hidden) });
+  private readonly menuBtn = el('button', { class: 'tb-more tb-missions', text: '☰', title: 'Achats et améliorations', onClick: () => ((this.menu.hidden = !this.menu.hidden), this.syncBackdrop()) });
   /** Ligne d'aide en bas, remplacée par la pub en cours ou une commande prête */
   private readonly tipEl = el('span', { class: 'small muted tb-tip', text: '👆 Touche un rayon, le sol ou le comptoir : tu y vas' });
   private dailyShown = false;
+  /** Fond voilé derrière le menu et les fiches : le toucher les ferme (et la boutique ne reçoit pas le toucher) */
+  private readonly backdrop = el('div', { class: 'tb-backdrop' });
+  /** Tuiles du menu avec une pastille */
+  private tileDaily: HTMLElement | null = null;
+  private tileOrders: HTMLElement | null = null;
   /** Vue à la première personne (👁️) ou vue d'ensemble (🗺️) */
   private readonly fpBtn = el('button', { class: 'tb-more', text: '👁️', title: 'Vue à la première personne', onClick: () => this.toggleFirstPerson() });
   private readonly missionBtn = el('button', { class: 'tb-more tb-missions', text: '🎯', title: 'Missions du jour', onClick: () => this.openMissions() });
@@ -187,50 +192,70 @@ export class TycoonPanel {
     this.menu.hidden = true;
     this.sheet.hidden = true;
     this.editBox.hidden = true;
-    const item = (text: string, pick: Parameters<ShopPanel['touch']>[0]) =>
-      el('button', {
-        class: 'wide',
-        text,
-        onClick: () => {
-          this.menu.hidden = true;
-          this.shop.touch(pick);
+    // Menu ☰ : des tuiles illustrées, rangées par thème (au lieu d'une longue liste de texte)
+    const tile = (icon: string, label: string, f: () => void) => {
+      const ico = el('span', { class: 'tb-tile-ico', text: icon });
+      const lab = el('span', { class: 'tb-tile-l', text: label });
+      return el(
+        'button',
+        {
+          class: 'tb-tile',
+          onClick: () => {
+            this.menu.hidden = true;
+            f();
+            this.syncBackdrop();
+          },
         },
-      });
+        ico,
+        lab,
+      );
+    };
+    const buy = (pick: Parameters<ShopPanel['touch']>[0]) => () => this.shop.touch(pick);
+    const section = (title: string, ...tiles: HTMLElement[]) => [el('div', { class: 'tb-menu-h', text: title }), el('div', { class: 'tb-tiles' }, ...tiles)];
+    this.tileDaily = tile('🎁', 'Cadeau du jour', () => this.openDaily());
+    this.tileOrders = tile('📋', 'Commandes', () => this.openOrders());
+    // Son et musique : le menu reste ouvert pour voir le changement
+    const toggle = (get: () => boolean, set: (v: boolean) => void, on: [string, string], off: [string, string]) => {
+      const ico = el('span', { class: 'tb-tile-ico' });
+      const lab = el('span', { class: 'tb-tile-l' });
+      const paint = () => {
+        const [i, l] = get() ? on : off;
+        ico.textContent = i;
+        lab.textContent = l;
+      };
+      paint();
+      return el(
+        'button',
+        {
+          class: 'tb-tile',
+          onClick: () => {
+            set(!get());
+            paint();
+            sfx('tap');
+          },
+        },
+        ico,
+        lab,
+      );
+    };
     this.menu.append(
-      item('🎴 Acheter des boosters', 'booster'),
-      item('🎁 Boîte de 10 boosters', 'box'),
-      item('⬆️ Comptoir', 'counter'),
-      item('🔒 Coffre (réserve)', 'vault'),
-      item('🚚 Fournisseur', 'supplier'),
-      item('♻️ Revendre mes doublons', 'resale'),
+      el('div', { class: 'tb-menu-top' }, el('strong', { text: 'Menu' }), el('button', { class: 'close', text: '✕', title: 'Fermer', onClick: () => this.closeAll() })),
+      ...section('Chaque jour', this.tileDaily, this.tileOrders, tile('🎯', 'Missions', () => this.openMissions())),
+      ...section('Ma boutique', tile('📐', 'Agrandir', () => this.openExpand()), tile('👥', 'Personnel', () => this.openStaff()), tile('📣', 'Publicité', () => this.openAds()), tile('🛠️', 'Aménager', () => this.setEditing(true)), tile('🎨', 'Décor', () => this.openDecor()), tile('📊', 'Bilan du jour', () => this.openStats())),
+      ...section('Collection', tile('🏆', 'Mes objets', () => this.openGoodies()), tile('🎴', 'Boosters', buy('booster')), tile('🎁', 'Boîte ×10', buy('box')), tile('♻️', 'Revendre doublons', buy('resale'))),
+      ...section('Améliorations', tile('⬆️', 'Comptoir', buy('counter')), tile('🔒', 'Coffre', buy('vault')), tile('🚚', 'Fournisseur', buy('supplier'))),
+      ...section('Réglages', toggle(soundOn, setSound, ['🔊', 'Son activé'], ['🔇', 'Son coupé']), toggle(musicOn, setMusic, ['🎵', 'Musique activée'], ['🔕', 'Musique coupée'])),
     );
-    const own = (text: string, f: () => void) =>
-      el('button', {
-        class: 'wide',
-        text,
-        onClick: () => {
-          this.menu.hidden = true;
-          f();
-        },
-      });
-    this.menu.prepend(own('🏆 Mes objets de collection', () => this.openGoodies()), own('🎁 Cadeau du jour', () => this.openDaily()), own('📋 Commandes spéciales', () => this.openOrders()), own('📣 Publicité', () => this.openAds()), own('📐 Agrandir la boutique', () => this.openExpand()), own('👥 Personnel', () => this.openStaff()), own('📊 Bilan du jour', () => this.openStats()));
-    // Couper ou remettre les bruitages (le menu reste ouvert pour voir le changement)
-    const soundBtn = el('button', { class: 'wide' });
-    const soundLabel = () => (soundBtn.textContent = soundOn() ? '🔊 Son : activé' : '🔇 Son : coupé');
-    soundLabel();
-    soundBtn.addEventListener('click', () => {
-      setSound(!soundOn());
-      soundLabel();
-      sfx('tap');
+    // Fermer : toucher à côté, ou la touche Échap
+    this.backdrop.hidden = true;
+    this.backdrop.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.closeAll();
     });
-    const musicBtn = el('button', { class: 'wide' });
-    const musicLabel = () => (musicBtn.textContent = musicOn() ? '🎵 Musique : activée' : '🎵 Musique : coupée');
-    musicLabel();
-    musicBtn.addEventListener('click', () => {
-      setMusic(!musicOn());
-      musicLabel();
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeAll();
     });
-    this.menu.append(soundBtn, musicBtn);
     this.normal.append(
       el(
         'div',
@@ -1371,11 +1396,31 @@ export class TycoonPanel {
     ]);
   }
 
+  /** Ferme le menu et toutes les fiches ouvertes. */
+  private closeAll() {
+    this.menu.hidden = true;
+    this.sheet.hidden = true;
+    if (this.shop.sheetOpen) this.shop.close();
+    this.syncBackdrop();
+  }
+
+  /** Le fond voilé n'apparaît que si quelque chose est ouvert. */
+  private syncBackdrop() {
+    // Il vit sous tous les panneaux de l'interface (pas dans la carte du bas, qui changerait son repère)
+    const layer = this.root.parentElement;
+    if (layer && this.backdrop.parentElement !== layer) layer.prepend(this.backdrop);
+    this.backdrop.hidden = this.menu.hidden && this.sheet.hidden && !this.shop.sheetOpen;
+  }
+
   private showSheet(rows: (HTMLElement | null)[]) {
-    const close = el('button', { class: 'close', text: '✕', onClick: () => (this.sheet.hidden = true) });
+    const close = el('button', { class: 'close', text: '✕', title: 'Fermer', onClick: () => ((this.sheet.hidden = true), this.syncBackdrop()) });
     this.sheet.replaceChildren(close, ...rows.filter((r): r is HTMLElement => !!r));
-    if (this.sheet.hidden) {
-      this.sheet.hidden = false;
+    this.menu.hidden = true;
+    const wasHidden = this.sheet.hidden;
+    this.sheet.hidden = false;
+    this.syncBackdrop();
+    if (wasHidden) {
+      this.sheet.scrollTop = 0;
       gsap.fromTo(this.sheet, { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.22, ease: 'back.out(2)' });
     }
   }
@@ -1479,7 +1524,7 @@ export class TycoonPanel {
     if (!it || !GRID_DEFS[it.kind].slots) return;
     const kind = it.kind as FurnitureKind;
     const def = GRID_DEFS[it.kind];
-    const close = el('button', { class: 'close', text: '✕', onClick: () => (this.sheet.hidden = true) });
+    const close = el('button', { class: 'close', text: '✕', onClick: () => ((this.sheet.hidden = true), this.syncBackdrop()) });
     const rows: (HTMLElement | null)[] = [close, el('h3', { text: `${def.icon} ${def.label}` }), el('p', { class: 'muted', text: 'Chaque carte exposée rapporte en continu et rend tes articles plus chers. Elle reste dans ton classeur.' })];
     if (pickSlot === null) {
       for (let k = 0; k < def.slots; k++) {
@@ -1593,6 +1638,9 @@ export class TycoonPanel {
     }
     const toDeliver = deliverable(this.eco, this.game.collection).length;
     const gift = dailyReady(this.eco, Date.now());
+    if (this.tileDaily) this.tileDaily.dataset.badge = gift ? '1' : '';
+    if (this.tileOrders) this.tileOrders.dataset.badge = toDeliver ? String(toDeliver) : '';
+    this.syncBackdrop();
     this.menuBtn.dataset.badge = toDeliver + (gift ? 1 : 0) ? String(toDeliver + (gift ? 1 : 0)) : '';
     // Le cadeau du jour s'ouvre tout seul à l'arrivée (après le guide)
     if (gift && !this.dailyShown && this.tutoStep > 4 && this.sheet.hidden && !this.editing) {
