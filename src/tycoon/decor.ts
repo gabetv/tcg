@@ -220,7 +220,68 @@ export function makeCounter(cells: number) {
 /** Sachets de boosters : couleurs foil du paquet « Poche douce ». */
 const PACK_COLORS = [0x8fd6bb, 0xffad96, 0xb9a8ff, 0xffd36b, 0x8fc1ef];
 const packGeo = new THREE.BoxGeometry(0.17, 0.24, 0.035);
-const packMats = PACK_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.35, roughness: 0.3 }));
+/** Face d'un sachet : dégradé foil, bords sertis, médaillon crème avec la mascotte, reflet en biais. */
+function packArt(color: number) {
+  const W = 64;
+  const H = 96;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  const base = new THREE.Color(color);
+  const css = (k: number) => `#${base.clone().lerp(new THREE.Color(k > 0 ? 0xffffff : 0x3a2947), Math.abs(k)).getHexString()}`;
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, css(0.35));
+  g.addColorStop(0.55, css(0));
+  g.addColorStop(1, css(-0.18));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // Bords sertis (haut et bas) : stries
+  for (const y0 of [0, H - 10]) {
+    ctx.fillStyle = css(-0.12);
+    ctx.fillRect(0, y0, W, 10);
+    ctx.fillStyle = css(0.45);
+    for (let x = 0; x < W; x += 4) ctx.fillRect(x, y0 + 1, 2, 8);
+  }
+  // Bandeau titre
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillRect(8, 16, W - 16, 9);
+  ctx.fillStyle = '#7a52a0';
+  ctx.fillRect(14, 19, W - 28, 3);
+  // Médaillon et mascotte (une boule crème à feuille verte)
+  ctx.fillStyle = '#fff8ef';
+  ctx.beginPath();
+  ctx.arc(W / 2, 52, 17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f6e2d6';
+  ctx.beginPath();
+  ctx.ellipse(W / 2, 56, 10, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#7cc68f';
+  ctx.beginPath();
+  ctx.ellipse(W / 2 + 3, 44, 5, 2.6, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#3a2947';
+  ctx.fillRect(W / 2 - 5, 55, 2, 2);
+  ctx.fillRect(W / 2 + 3, 55, 2, 2);
+  // Reflet foil en biais
+  const sh = ctx.createLinearGradient(0, 0, W, H);
+  sh.addColorStop(0.3, 'rgba(255,255,255,0)');
+  sh.addColorStop(0.42, 'rgba(255,255,255,0.45)');
+  sh.addColorStop(0.5, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sh;
+  ctx.fillRect(0, 10, W, H - 20);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+const packMats = PACK_COLORS.map((c) => {
+  const side = new THREE.MeshStandardMaterial({ color: c, metalness: 0.35, roughness: 0.3 });
+  const face = new THREE.MeshStandardMaterial({ map: packArt(c), metalness: 0.25, roughness: 0.32 });
+  return [side, side, side, side, face, face];
+});
 
 /** Carte exposée : sa face si on l'a, sinon un carton crème ; cadre doré fin. */
 function cardMesh(tex: THREE.Texture | null, w: number) {
@@ -259,7 +320,7 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
   g.add(body);
   // Ombre douce au sol : le meuble est posé, pas collé
   if (it.kind !== 'shelf') g.add(contactShadow(sx - 0.1, sz - 0.1, it.kind === 'plante' || it.kind === 'stand'));
-  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], x: number, y: number, z: number) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     body.add(m);

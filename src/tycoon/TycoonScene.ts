@@ -1,3 +1,4 @@
+import { CONFIG } from '../config';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { mulberry32 } from '../game/rng';
@@ -148,7 +149,15 @@ interface Body {
   root: THREE.Group;
   bob: THREE.Group;
   phase: number;
+  /** Pivots des hanches et des épaules (gauche, droite) */
+  legs: THREE.Object3D[];
+  arms: THREE.Object3D[];
+  /** Sac rose dans la main droite après un achat */
+  bag: THREE.Object3D | null;
 }
+
+/** Pantalons (clients) */
+const PANTS = [0x3d4f7a, 0x5b6f9e, 0x6b5243, 0x4a4a55, 0x7d6f8f];
 
 function blobTexture() {
   const c = document.createElement('canvas');
@@ -194,7 +203,15 @@ export class TycoonScene extends THREE.Group {
   private readonly yaw = new THREE.Group();
   private readonly world = new THREE.Group();
   private readonly bodies = new Map<number, Body>();
-  private readonly bodyGeo = new THREE.CapsuleGeometry(0.15, 0.2, 4, 12);
+  private readonly bodyGeo = new THREE.CapsuleGeometry(0.15, 0.14, 4, 12);
+  private readonly legGeo = new THREE.CapsuleGeometry(0.052, 0.1, 3, 8);
+  private readonly shoeGeo = new THREE.SphereGeometry(0.06, 10, 8);
+  private readonly armGeo = new THREE.CapsuleGeometry(0.042, 0.13, 3, 8);
+  private readonly handGeo = new THREE.SphereGeometry(0.048, 10, 8);
+  private readonly bagGeo = new THREE.BoxGeometry(0.15, 0.16, 0.07);
+  private readonly bagHandleGeo = new THREE.TorusGeometry(0.04, 0.008, 6, 12, Math.PI);
+  private readonly shoeMat = new THREE.MeshStandardMaterial({ color: 0x3a2d3f, roughness: 0.5 });
+  private readonly bagMat = new THREE.MeshStandardMaterial({ color: 0xf08fb0, roughness: 0.55 });
   private readonly headGeo = new THREE.SphereGeometry(0.18, 16, 12);
   private readonly eyeGeo = new THREE.SphereGeometry(0.022, 8, 6);
   private readonly eyeMat = new THREE.MeshBasicMaterial({ color: 0x3a2947 });
@@ -243,6 +260,8 @@ export class TycoonScene extends THREE.Group {
   private shownItems = -1;
 
   private hooks: TycoonHooks = NEUTRAL_HOOKS;
+  private readonly key: THREE.DirectionalLight;
+  private readonly shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
   /** Zoom calculé pour remplir l'écran (celui où l'on revient). */
   private autoZoom = 1.45;
   /** Un mouvement de caméra animé est en cours (intro, double toucher, suivi). */
@@ -276,9 +295,12 @@ export class TycoonScene extends THREE.Group {
     // Lumière chaude venue d'en haut à gauche (seulement quand la boutique est affichée : la lumière suit le groupe)
     const key = new THREE.DirectionalLight(0xfff0dc, 0.4);
     key.position.set(-3, 9, 5);
+    this.key = key;
     const fill = new THREE.DirectionalLight(0xdfe6ff, 0.18);
     fill.position.set(6, 4, -4);
-    this.yaw.add(key, key.target, fill, fill.target);
+    this.yaw.add(fill, fill.target);
+    // La lumière principale suit la boutique (elle glisse avec elle), réglée dans buildRoom
+    this.world.add(key, key.target);
     this.setLayout(grid);
     this.floaters = document.createElement('div');
     this.floaters.className = 'floaters';
@@ -352,10 +374,20 @@ export class TycoonScene extends THREE.Group {
     const k = shopKit();
     const door = DOOR;
     const mat = (c: number) => this.mat(c);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: decorFloor(w, d, this.theme.floor), roughness: 0.75 }));
+    // Sol un peu en dessous du blanc : sinon la lumière le sature et les ombres au sol disparaissent
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: decorFloor(w, d, this.theme.floor), roughness: 0.75, color: 0xe4dedb }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(w / 2, 0, d / 2);
     this.room.add(floor);
+    this.key.position.set(w / 2 - 4.5, 9, d / 2 - 2.25);
+    this.key.target.position.set(w / 2, 0, d / 2);
+    // Ombres portées des meubles : une seule couche peinte au sol (recalculée quand le plan change)
+    this.shade.geometry.dispose();
+    this.shade.geometry = new THREE.PlaneGeometry(w, d);
+    this.shade.rotation.x = -Math.PI / 2;
+    this.shade.position.set(w / 2, 0.012, d / 2);
+    this.shade.renderOrder = 1;
+    this.room.add(this.shade);
     // Quadrillage du mode Aménager
     this.overlay.material.map?.dispose();
     this.overlay.material.map = gridTexture(w, d);
@@ -530,6 +562,68 @@ export class TycoonScene extends THREE.Group {
       this.furn.add(o);
       this.pickables.push(o);
     }
+    this.paintShadows(g);
+  }
+
+  /**
+   * Ombres portées peintes au sol : chaque meuble projette sa silhouette dans la direction de la lumière
+   * (venue d'en haut à gauche), plus sombre au pied, qui s'efface vers la pointe.
+   */
+  private paintShadows(g: GridLayout) {
+    const mat = this.shade.material;
+    mat.map?.dispose();
+    mat.map = null;
+    this.shade.visible = CONFIG.tycoonShadows;
+    if (!CONFIG.tycoonShadows) return;
+    const PX = 48;
+    const c = document.createElement('canvas');
+    c.width = g.w * PX;
+    c.height = g.d * PX;
+    const ctx = c.getContext('2d')!;
+    ctx.filter = 'blur(5px)';
+    // Décalage au sol par unité de hauteur (lumière en (-4,5 ; 9 ; -2,25) par rapport à la cible : côté mur du fond,
+    // en haut à gauche de l'écran ; les ombres tombent vers l'avant, là où on les voit)
+    const ox = 0.7;
+    const oz = 0.35;
+    const HEIGHT: Record<string, number> = { rayon: 1.16, cabinet: 1.0, stand: 1.25, plante: 0.75, counter: 1.0 };
+    const boxes: { x0: number; z0: number; x1: number; z1: number; h: number; round: boolean }[] = [];
+    for (const it of g.items) {
+      const h = HEIGHT[it.kind];
+      if (!h) continue;
+      const cells = footprint(it);
+      const x0 = Math.min(...cells.map((q) => q.x));
+      const z0 = Math.min(...cells.map((q) => q.z));
+      const x1 = Math.max(...cells.map((q) => q.x)) + 1;
+      const z1 = Math.max(...cells.map((q) => q.z)) + 1;
+      const round = it.kind === 'plante' || it.kind === 'stand';
+      boxes.push({ x0: x0 + (round ? 0.3 : 0.06), z0: z0 + (round ? 0.3 : 0.06), x1: x1 - (round ? 0.3 : 0.06), z1: z1 - (round ? 0.3 : 0.06), h, round });
+    }
+    const cx0 = Math.min(...COUNTER.map((q) => q.x));
+    const cx1 = Math.max(...COUNTER.map((q) => q.x)) + 1;
+    boxes.push({ x0: cx0 + 0.05, z0: COUNTER[0].z + 0.05, x1: cx1 - 0.05, z1: COUNTER[0].z + 0.95, h: 1.0, round: false });
+    for (const b of boxes) {
+      const dx = ox * b.h;
+      const dz = oz * b.h;
+      const pts: [number, number][] = [
+        [b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1],
+        [b.x0 + dx, b.z0 + dz], [b.x1 + dx, b.z0 + dz], [b.x1 + dx, b.z1 + dz], [b.x0 + dx, b.z1 + dz],
+      ];
+      const hull = convexHull(pts);
+      const mx = (b.x0 + b.x1) / 2;
+      const mz = (b.z0 + b.z1) / 2;
+      const grad = ctx.createLinearGradient(mx * PX, mz * PX, (mx + dx) * PX, (mz + dz) * PX);
+      grad.addColorStop(0, 'rgba(58,32,80,0.42)');
+      grad.addColorStop(1, 'rgba(58,32,80,0.08)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      hull.forEach(([x, z], i) => (i ? ctx.lineTo(x * PX, z * PX) : ctx.moveTo(x * PX, z * PX)));
+      ctx.closePath();
+      ctx.fill();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    mat.map = t;
+    mat.needsUpdate = true;
   }
 
   // ---------- Aménager ----------
@@ -585,7 +679,46 @@ export class TycoonScene extends THREE.Group {
     const outfit = new THREE.MeshStandardMaterial({ color, roughness: kind === 'vip' ? 0.35 : 0.7, metalness: kind === 'vip' ? 0.4 : 0 });
     const skin = new THREE.MeshStandardMaterial({ color: SKINS[Math.floor(((c.look * 7.31) % 1) * SKINS.length)], roughness: 0.6 });
     const body = new THREE.Mesh(this.bodyGeo, outfit);
-    body.position.y = 0.3;
+    body.position.y = 0.37;
+    // Jambes (pantalon + chaussure) : elles restent au sol, le buste rebondit au-dessus
+    const pants = this.mat(kind === 'client' ? PANTS[Math.floor(((c.look * 5.17) % 1) * PANTS.length)] : kind === 'vip' ? 0x3a2947 : 0x4a4a55);
+    const legs = [-0.07, 0.07].map((x) => {
+      const hip = new THREE.Group();
+      hip.position.set(x, 0.2, 0);
+      const leg = new THREE.Mesh(this.legGeo, pants);
+      leg.position.y = -0.1;
+      const shoe = new THREE.Mesh(this.shoeGeo, this.shoeMat);
+      shoe.position.set(0, -0.19, 0.03);
+      shoe.scale.set(1, 0.6, 1.45);
+      hip.add(leg, shoe);
+      root.add(hip);
+      return hip;
+    });
+    // Bras (manche de la tenue) et mains
+    const arms = [-1, 1].map((side) => {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 0.172, 0.49, 0);
+      shoulder.rotation.z = side * 0.14;
+      const arm = new THREE.Mesh(this.armGeo, outfit);
+      arm.position.y = -0.1;
+      const hand = new THREE.Mesh(this.handGeo, skin);
+      hand.position.y = -0.21;
+      shoulder.add(arm, hand);
+      bob.add(shoulder);
+      return shoulder;
+    });
+    let bag: THREE.Object3D | null = null;
+    if (kind === 'client') {
+      bag = new THREE.Group();
+      const box = new THREE.Mesh(this.bagGeo, this.bagMat);
+      box.position.y = -0.1;
+      const handle = new THREE.Mesh(this.bagHandleGeo, this.shoeMat);
+      handle.position.y = -0.02;
+      bag.add(box, handle);
+      bag.position.set(0, -0.22, 0.02);
+      bag.visible = false;
+      arms[1].add(bag);
+    }
     const head = new THREE.Mesh(this.headGeo, skin);
     head.position.y = 0.64;
     // Visage : grands yeux avec un reflet, petit sourire
@@ -653,20 +786,34 @@ export class TycoonScene extends THREE.Group {
     gsap.to(root.scale, { x: size, y: size, z: size, duration: 0.3, ease: 'back.out(2)' });
     this.world.add(root);
     root.userData.kind = kind;
-    return { root, bob, phase: c.look * 10 };
+    return { root, bob, phase: c.look * 10, legs, arms, bag };
   }
 
   /** Fait marcher / tourner un personnage vers son état. */
-  private pose(b: Body, w: { x: number; z: number; heading: number; moving: boolean; speed: number }, dt: number, working = false) {
+  private pose(b: Body, w: { x: number; z: number; heading: number; moving: boolean; speed: number }, dt: number, working = false, carry = false) {
     b.root.position.set(w.x, 0, w.z);
     for (const o of b.root.children) if (o.userData.pulse) o.scale.setScalar(1 + 0.18 * Math.sin(performance.now() / 220));
     const dy = Math.atan2(Math.sin(w.heading - b.root.rotation.y), Math.cos(w.heading - b.root.rotation.y));
     b.root.rotation.y += dy * (1 - Math.exp(-dt * 12));
     if (w.moving || working) b.phase += dt * w.speed * (working ? 10 : 7);
     const s = Math.sin(b.phase);
-    b.bob.position.y = w.moving ? Math.abs(s) * 0.06 : working ? Math.abs(s) * 0.03 : 0;
-    b.bob.rotation.z = w.moving ? s * 0.12 : b.bob.rotation.z * 0.9;
+    b.bob.position.y = w.moving ? Math.abs(s) * 0.035 : working ? Math.abs(s) * 0.02 : 0;
+    b.bob.rotation.z = w.moving ? s * 0.06 : b.bob.rotation.z * 0.9;
     b.bob.rotation.x = working && !w.moving ? 0.25 + s * 0.08 : b.bob.rotation.x * 0.9; // penché sur son travail
+    // Marche : jambes et bras en opposition ; au travail, les bras s'activent devant
+    const k = 1 - Math.exp(-dt * 10);
+    const stride = w.moving ? s * 0.6 : 0;
+    b.legs[0].rotation.x += (stride - b.legs[0].rotation.x) * k;
+    b.legs[1].rotation.x += (-stride - b.legs[1].rotation.x) * k;
+    const busy = working && !w.moving;
+    const armL = busy ? -1.0 + Math.sin(b.phase * 1.3) * 0.3 : -stride * 0.8;
+    const armR = busy ? -1.0 - Math.sin(b.phase * 1.3) * 0.3 : carry ? -0.15 : stride * 0.8;
+    b.arms[0].rotation.x += (armL - b.arms[0].rotation.x) * k;
+    b.arms[1].rotation.x += (armR - b.arms[1].rotation.x) * k;
+    if (b.bag && b.bag.visible !== carry) {
+      b.bag.visible = carry;
+      if (carry) gsap.from(b.bag.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.35, ease: 'back.out(2)' });
+    }
   }
 
   // ---------- Vue ----------
@@ -703,6 +850,7 @@ export class TycoonScene extends THREE.Group {
     if (!this.userZoomed && !this.anim) this.zoom = this.autoZoom;
     const s = this.fit * this.zoom;
     this.scale.setScalar(s);
+
     // Vue rapprochée : plus on zoome, plus la caméra descend à hauteur des clients
     const t = this.closeness();
     const elev = THREE.MathUtils.lerp(ELEV, ELEV_CLOSE, t);
@@ -1005,7 +1153,7 @@ export class TycoonScene extends THREE.Group {
         b = this.makeBody(c, c.vip ? 'vip' : 'client');
         this.bodies.set(c.id, b);
       }
-      this.pose(b, c, dt);
+      this.pose(b, c, dt, false, c.slot === -2);
     }
     // Employés qui circulent
     for (const [role, b] of this.workerBodies) {
@@ -1121,4 +1269,22 @@ export class TycoonScene extends THREE.Group {
     gsap.fromTo(d, { y: 0, opacity: 0, scale: 0.6 }, { y: -36, opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(2)' });
     gsap.to(d, { opacity: 0, y: -60, duration: 0.5, delay: 0.9, onComplete: () => d.remove() });
   }
+}
+
+
+/** Enveloppe convexe (chaîne monotone) de points du sol. */
+function convexHull(points: [number, number][]): [number, number][] {
+  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  const upper: [number, number][] = [];
+  for (const q of p.reverse()) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
 }

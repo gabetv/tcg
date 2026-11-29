@@ -304,6 +304,13 @@ Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 ut
 - Vérifié au format téléphone : intro, zoom, double toucher, suivi ; aucune erreur
 - **Incident en ligne réglé** : la source de Pages était restée sur « Deploy from a branch », donc une 2e publication servait le `index.html` source (écran vide, `/src/main.ts` 404). Source passée à « GitHub Actions », publication relancée, site vérifié
 
+### Ouverture automatique et finitions 3D ✅ (sans critique)
+- **Ouvrir** : bouton « ⏩ Ouverture auto » (déchire, révèle, s'attarde sur les rares, enchaîne ; un toucher l'arrête ; réglage mémorisé), « ⚡ Tout révéler », et au récap « Booster suivant (N) » sans repasser par le classeur. ~12 s par booster en auto
+- **Personnages** : jambes (pantalon + chaussures), bras et mains, marche bras/jambes en opposition, gestes au travail, sac rose après un achat
+- **Sachets** sur les gondoles : vraie face de booster (dégradé, bords sertis, médaillon mascotte, reflet)
+- **Ombres portées** peintes au sol (une couche, un seul tracé) : chaque meuble projette sa silhouette vers l'avant. Les ombres temps réel de three.js ne s'affichaient pas : abandonnées
+- **Sol légèrement sous le blanc** (0xe4dedb) : la lumière saturait le sol à plus que le blanc, ce qui effaçait toutes les ombres au sol (contact, personnages)
+
 ## Suite
 - **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués
 - Performances sur un vrai téléphone (nombre de meubles et de clients au maximum)

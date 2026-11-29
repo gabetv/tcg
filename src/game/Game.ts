@@ -8,7 +8,7 @@ import { Sparks } from '../fx/Sparks';
 import { Binder, SLOT_W, type MiniFace } from '../scene/Binder';
 import { PACK_W, Pack, TEAR_Y } from '../scene/Pack';
 import type { Stage } from '../scene/stage';
-import { ui } from '../ui';
+import { ui, type Action } from '../ui';
 import { CATALOG, cardByNum, type CardDef } from './catalog';
 import { Collection, pageOf, slotOf, type AddResult } from './collection';
 import { takePack, type EconomyState } from './economy';
@@ -26,6 +26,14 @@ export interface GameHooks {
 }
 
 const wait = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
+const AUTO_KEY = 'pd-auto-open';
+const readAuto = () => {
+  try {
+    return localStorage.getItem(AUTO_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 const SUMMARY_SCALE = 0.42;
 const STACK_Z = -0.6;
 
@@ -58,6 +66,11 @@ export class Game {
   private readonly minis = new Map<number, { mini: MiniFace; count: number }>();
   private completeBefore = new Set<number>();
   private readonly tmp = new THREE.Vector3();
+  /** Ouverture automatique : déchire, révèle et enchaîne les boosters (réglage mémorisé). */
+  auto = readAuto();
+  /** « Tout révéler » pour le booster en cours seulement */
+  private fast = false;
+  private revealing = false;
 
   constructor(
     private stage: Stage,
@@ -166,7 +179,11 @@ export class Game {
     this.drag.x = x;
     if (Math.abs(dx) > 6) this.drag.dragging = true;
     if (this.phase !== 'idle' || this.busy) return;
-    const p = THREE.MathUtils.clamp(dx / (PACK_W * this.stage.view.pxPerUnit * 0.8), 0, 1);
+    this.tearTo(THREE.MathUtils.clamp(dx / (PACK_W * this.stage.view.pxPerUnit * 0.8), 0, 1));
+  }
+
+  /** Avance la déchirure jusqu'à p (0..1), éclats compris. */
+  private tearTo(p: number) {
     this.pack.setProgress(p);
     // Éclats de papier au bout de la déchirure, proportionnels à l'avancée
     if (CONFIG.tearFlakes && p > this.lastTear + 0.01) {
@@ -189,7 +206,13 @@ export class Game {
   up() {
     const d = this.drag;
     this.drag = null;
-    if (!d || this.busy) return;
+    if (!d) return;
+    if ((this.auto || this.fast) && (this.phase === 'idle' || this.phase === 'opening' || this.phase === 'reveal' || this.phase === 'summary')) {
+      this.fast = false;
+      if (this.auto) this.setAuto(false);
+      return;
+    }
+    if (this.busy) return;
     if (this.phase === 'idle') {
       if (this.pack.progress >= 0.6) this.open();
       else if (d.dragging) this.pack.springBack();
@@ -211,6 +234,111 @@ export class Game {
     return this.phase;
   }
 
+  /** Allume / éteint l'ouverture automatique (et reprend là où on en est). */
+  setAuto(on: boolean) {
+    this.auto = on;
+    try {
+      localStorage.setItem(AUTO_KEY, on ? '1' : '0');
+    } catch {
+      /* stockage indisponible : le réglage vaut pour cette visite */
+    }
+    if (this.phase === 'summary') return this.summaryUi();
+    if (this.phase === 'idle' || this.phase === 'opening' || this.phase === 'reveal') this.openUi();
+    if (!on) return;
+    if (this.phase === 'idle' && !this.busy) this.autoTear();
+    else if (this.phase === 'reveal') this.runReveal();
+  }
+
+  /** Boutons pendant l'ouverture : « Tout révéler » et l'interrupteur d'ouverture auto. */
+  private openUi() {
+    const list: Action[] = [];
+    if (this.phase === 'reveal' && !this.auto && !this.fast) list.push({ label: '⚡ Tout révéler', onClick: () => this.revealAll() });
+    list.push({ label: this.auto ? '⏸ Stop auto' : '⏩ Ouverture auto', primary: this.auto, onClick: () => this.setAuto(!this.auto) });
+    ui.actions(list);
+    if (this.auto) ui.hint(`Ouverture auto${this.packsLeft ? ` · ${this.packsLeft} en réserve` : ''} · touche pour arrêter`);
+  }
+
+  /** Le paquet se déchire tout seul. */
+  private async autoTear() {
+    if (this.phase !== 'idle' || this.busy) return;
+    this.busy = true;
+    const o = { p: this.pack.progress };
+    await gsap.to(o, { p: 1, duration: 0.55, ease: 'power1.in', onUpdate: () => this.tearTo(o.p) });
+    this.busy = false;
+    if (this.phase === 'idle') this.open();
+  }
+
+  /** Révèle les cartes l'une après l'autre ; on s'attarde sur les rares. */
+  private async runReveal() {
+    if (this.revealing) return;
+    this.revealing = true;
+    while (this.phase === 'reveal' && (this.auto || this.fast)) {
+      const c = this.cards[this.revealIdx];
+      if (!c) break;
+      const flip = !c.faceUp;
+      await this.revealStep();
+      if (this.phase !== 'reveal') break;
+      if (this.auto) ui.hint('Ouverture auto · touche pour arrêter');
+      const k = this.fast && !this.auto ? 0.5 : 1;
+      await wait(!flip ? 0.12 : (c.rarity >= 3 ? 1.7 : c.rarity >= 2 ? 0.75 : 0.25) * k);
+    }
+    this.revealing = false;
+  }
+
+  private revealAll() {
+    if (this.phase !== 'reveal') return;
+    this.fast = true;
+    this.openUi();
+    this.runReveal();
+  }
+
+  /** Booster suivant sans passer par le classeur : les cartes y sont déjà rangées. */
+  private nextPack() {
+    if (this.phase !== 'summary' || this.busy) return;
+    this.busy = true;
+    ui.badges([]);
+    ui.actions([]);
+    ui.hint('');
+    const cards = this.cards;
+    this.cards = [];
+    cards.forEach((c, i) => {
+      gsap.to(c.position, { y: -this.stage.view.h / 2 - CARD_H, duration: 0.35, delay: i * 0.04, ease: 'power2.in' });
+    });
+    gsap.delayedCall(0.6, () => {
+      cards.forEach((c) => c.dispose());
+      this.binder.refresh();
+      this.hooks.onChange();
+      this.toIdle();
+    });
+  }
+
+  /** Récap : booster suivant (bouton principal), ou ranger dans le classeur ; en auto on enchaîne. */
+  private summaryUi() {
+    const fresh = this.results.filter((r) => r.isNew).length;
+    const said = fresh ? `${fresh} nouvelle${fresh > 1 ? 's' : ''} carte${fresh > 1 ? 's' : ''} !` : 'Que des doublons cette fois';
+    if (this.auto) {
+      ui.hint(`${said} · ${this.packsLeft ? 'suivant…' : 'c’était le dernier'}`);
+      ui.actions([{ label: '⏸ Stop auto', primary: true, onClick: () => this.setAuto(false) }]);
+      const id = this.results;
+      gsap.delayedCall(this.results.some((r) => r.isNew) ? 1.8 : 1.2, () => {
+        if (this.phase !== 'summary' || !this.auto || this.busy || this.results !== id) return;
+        if (this.packsLeft > 0) this.nextPack();
+        else this.store();
+      });
+      return;
+    }
+    ui.hint(said);
+    ui.actions(
+      this.packsLeft > 0
+        ? [
+            { label: 'Ranger', onClick: () => this.store() },
+            { label: `Booster suivant (${this.packsLeft})`, primary: true, onClick: () => this.nextPack() },
+            { label: '⏩ Auto', onClick: () => this.setAuto(true) },
+          ]
+        : [{ label: 'Ranger dans le classeur', primary: true, onClick: () => this.store() }],
+    );
+  }
+
   reset() {
     this.collection.clear();
     this.persist();
@@ -226,6 +354,7 @@ export class Game {
   // ---------- Étapes ----------
   private toIdle() {
     this.busy = false;
+    this.fast = false;
     this.binder.visible = false;
     if (this.packsLeft < 1) return this.toEmpty();
     this.phase = 'idle';
@@ -243,8 +372,9 @@ export class Game {
     gsap.to(this.pack.position, { y: 0, duration: 0.6, ease: 'bounce.out' });
     this.hooks.onChange();
     ui.hint(`${this.premium ? 'Booster premium ✦ · ' : ''}Glisse le doigt le long du haut du paquet pour le déchirer`);
-    ui.actions([]);
     ui.badges([]);
+    this.openUi();
+    if (this.auto) gsap.delayedCall(0.7, () => this.auto && this.autoTear());
   }
 
   private toEmpty() {
@@ -268,6 +398,7 @@ export class Game {
     this.busy = true;
     this.phase = 'opening';
     ui.hint('');
+    this.openUi();
     this.revealIdx = 0;
     this.cards = this.drawn.map((def, i) => {
       const c = new CardMesh(this.stage.renderer);
@@ -308,6 +439,8 @@ export class Game {
     this.phase = 'reveal';
     this.busy = false;
     ui.hint('Touche pour révéler');
+    this.openUi();
+    if (this.auto) this.runReveal();
   }
 
   private async revealStep() {
@@ -414,12 +547,11 @@ export class Game {
       gsap.to(c.rotation, { z: -(i - 2) * 0.07, duration: 0.5, delay: i * 0.07 });
       gsap.to(c.scale, { x: s, y: s, z: s, duration: 0.5, delay: i * 0.07 });
     });
-    const fresh = this.results.filter((r) => r.isNew).length;
     ui.badges(this.results.map((r) => (r.isNew ? 'NOUVELLE' : `×${r.count}`)));
     this.hooks.onChange();
-    ui.hint(fresh ? `${fresh} nouvelle${fresh > 1 ? 's' : ''} carte${fresh > 1 ? 's' : ''} !` : 'Que des doublons cette fois');
-    ui.actions([{ label: 'Ranger dans le classeur', primary: true, onClick: () => this.store() }]);
+    this.fast = false;
     this.busy = false;
+    this.summaryUi();
   }
 
   private async store() {
