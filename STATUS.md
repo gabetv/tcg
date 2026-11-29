@@ -385,8 +385,8 @@ Agents Haiku utilisés : 10 / 10
 - Emojis en 3D (`emote`), plus petits en vue rapprochée.
 
 ## Bruitages
-- \`src/audio/sfx.ts\` : sons synthétisés en direct (Web Audio), aucun fichier. Démarrent au premier toucher, s'arrêtent quand l'onglet est caché.
+- `src/audio/sfx.ts` : sons synthétisés en direct (Web Audio), aucun fichier. Démarrent au premier toucher, s'arrêtent quand l'onglet est caché.
 - Boutique : enseigne (scintillement), affiches et rideaux (froissement), oiseau (pépiement), appliques (clic), porte (clochette), plantes (bruissement), ton personnage (boing), client (petit air content, neutre ou grognon), vente (pièce), papier qui tombe (discret), papier ramassé (balai + note), collectionneur (fanfare), meubles et papiers touchés (petit « pop »), boutons (clic léger).
 - Un même son ne se répète pas plus vite que 0,14 s (ventes en rafale).
-- Menu ☰ : « 🔊 Son : activé / 🔇 Son : coupé » (gardé dans le navigateur, clé \`pd-sound\`).
+- Menu ☰ : « 🔊 Son : activé / 🔇 Son : coupé » (gardé dans le navigateur, clé `pd-sound`).
 - Vérifié en déclenchant chaque son dans le navigateur ; pas encore écouté sur un vrai téléphone.
