@@ -342,6 +342,7 @@ Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 ut
 - **Boutique** : 2 plantes (grandes feuilles ; buisson fleuri), caisse enregistreuse (socle, tiroir, clavier, écran, rouleau de ticket)
 - `src/scene/models.ts` charge le kit au démarrage (8 s au plus) ; interrupteur `CONFIG.models` ; sans le fichier, les formes simples reviennent
 - Planche d'aperçu rendue par Blender (Eevee) pour vérifier les formes avant intégration ; 3 tours de corrections (visière disparue, frange, feuilles)
+- **Meubles** (`tools/blender/furniture.py` → `public/models/furniture.glb`, 470 Ko) : gondole (montants cintrés, dos à lames, fronton à liseré doré, rails de prix dorés), vitrine (panneaux en relief, moulures dorées), présentoir (colonne cannelée, bagues dorées), étagère murale (banc à portes, équerres), comptoir 2 cases (panneaux roses encadrés, plateau de marbre veiné). Arêtes adoucies (biseau) ; coordonnées de texture en boîte : le jeu y pose son bois veiné, son or et son marbre (matières nommées par rôle). Les articles, le verre et les cartes restent faits par le jeu. Planche : `refs/planches/meubles-blender.png`
 
 ## Suite
 - **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués

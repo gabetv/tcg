@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { FLOORS, WALLS, type GridItem } from '../game/economy';
 import { canvasTex, glassBox, rbox, shopKit } from '../scene/shopKit';
 import { footprint } from './layout';
-import { kitPart } from '../scene/models';
+import { kitPart, paint } from '../scene/models';
 
 /** Sol : parquet (lames) ou damier, une case = 64 px ; un peu d'ombre le long des murs du fond. */
 export function floorTexture(w: number, d: number, floor: number) {
@@ -183,6 +183,13 @@ export function makeCounter(cells: number) {
   const k = shopKit();
   const g = new THREE.Group();
   const w = cells - 0.06;
+  // Comptoir de 2 cases fait dans Blender (panneaux roses encadrés, plateau de marbre veiné), sinon des boîtes
+  const model = cells === 2 ? frame('counter_frame') : null;
+  if (model) {
+    g.add(model, contactShadow(w, 0.86));
+    addRegister(g, cells, k);
+    return g;
+  }
   const base = new THREE.Mesh(rbox(w, 0.74, 0.86, 0.04), k.woodDeep);
   base.position.y = 0.37;
   g.add(base);
@@ -200,7 +207,12 @@ export function makeCounter(cells: number) {
   const lip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.025, 0.02), k.gold);
   lip.position.set(0, 0.75, 0.49);
   g.add(top, lip, contactShadow(w, 0.86));
-  // Caisse enregistreuse : corps rose arrondi, écran, touches
+  addRegister(g, cells, k);
+  return g;
+}
+
+/** Caisse enregistreuse : celle de Blender, sinon corps rose arrondi, écran, touches. */
+function addRegister(g: THREE.Group, cells: number, k: ReturnType<typeof shopKit>) {
   const reg = new THREE.Group();
   const body = new THREE.Mesh(rbox(0.5, 0.26, 0.4, 0.06), new THREE.MeshStandardMaterial({ color: 0xe39ab0, roughness: 0.45 }));
   body.position.y = 0.13;
@@ -218,7 +230,6 @@ export function makeCounter(cells: number) {
   const till = model ?? reg;
   till.position.set(-(cells - 1) / 2, 0.81, -0.05);
   g.add(till);
-  return g;
 }
 
 /** Sachets de boosters : couleurs foil du paquet « Poche douce ». */
@@ -383,6 +394,18 @@ function cardMesh(tex: THREE.Texture | null, w: number) {
   return g;
 }
 
+/** Meuble fait dans Blender : ses matières de rôle prennent le bois veiné, l'or et le marbre du jeu. */
+function frame(name: string) {
+  const o = kitPart(name);
+  if (!o) return null;
+  const k = shopKit();
+  const byRole: Record<string, THREE.Material> = { bois_clair: k.woodLight, bois_fonce: k.woodDeep, or: k.gold, marbre: k.marble };
+  return paint(o, (m) => {
+    const role = (m.material as THREE.Material).name;
+    return role === 'marbre_veine' ? boldMarble() : (byRole[role] ?? null);
+  });
+}
+
 export interface CraftOut {
   /** Sachets (pour suivre la réserve) */
   packs: THREE.Mesh[];
@@ -418,17 +441,21 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
   const cards = it.cards ?? [];
   switch (it.kind) {
     case 'rayon': {
-      // Gondole double face : socle, montants, dos central, 3 étagères de chaque côté, sachets dessus
-      add(rbox(L, 0.16, D, 0.04), k.woodDeep, 0, 0.08, 0);
-      add(new THREE.BoxGeometry(L - 0.06, 0.9, 0.06), k.woodLight, 0, 0.6, 0);
-      for (const x of [-L / 2 + 0.04, L / 2 - 0.04]) add(rbox(0.07, 1.12, D, 0.02), k.woodDeep, x, 0.56, 0);
-      add(rbox(L, 0.06, D + 0.04, 0.02), k.woodDeep, 0, 1.13, 0);
+      // Gondole double face : la structure faite dans Blender (montants cintrés, fronton, rails dorés), sinon des boîtes
+      const model = frame('rayon_frame');
+      if (model) body.add(model);
+      else {
+        add(rbox(L, 0.16, D, 0.04), k.woodDeep, 0, 0.08, 0);
+        add(new THREE.BoxGeometry(L - 0.06, 0.9, 0.06), k.woodLight, 0, 0.6, 0);
+        for (const x of [-L / 2 + 0.04, L / 2 - 0.04]) add(rbox(0.07, 1.12, D, 0.02), k.woodDeep, x, 0.56, 0);
+        add(rbox(L, 0.06, D + 0.04, 0.02), k.woodDeep, 0, 1.13, 0);
+      }
       // Chaque produit a son allure : sachets, coffrets (grosses boîtes), protège-cartes (petits paquets)
       const look = productLook(it.product ?? 'booster');
       const perShelf = Math.max(2, Math.round(L / look.step));
       for (const y of [0.42, 0.78]) {
         for (const side of [-1, 1]) {
-          add(new THREE.BoxGeometry(L - 0.14, 0.035, D / 2 - 0.06), k.woodLight, 0, y, side * (D / 4));
+          if (!model) add(new THREE.BoxGeometry(L - 0.14, 0.035, D / 2 - 0.06), k.woodLight, 0, y, side * (D / 4));
           for (let i = 0; i < perShelf; i++) {
             const t = (i + 0.5) / perShelf - 0.5;
             const p = add(look.geo, look.mats[(i + (y > 0.5 ? 2 : 0) + (side > 0 ? 1 : 0) + it.x + it.z) % look.mats.length], t * (L - 0.2), y + 0.02 + look.h / 2, side * (D / 4 + look.inset));
@@ -440,8 +467,16 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
       break;
     }
     case 'cabinet': {
-      add(rbox(L, 0.62, D, 0.04), k.woodDeep, 0, 0.31, 0);
-      for (const side of [-1, 1]) for (const x of [-L / 4, L / 4]) add(rbox(L / 2 - 0.12, 0.36, 0.03, 0.02), k.woodLight, x, 0.32, side * (D / 2));
+      // Meuble bas fait dans Blender (panneaux en relief, moulures dorées) ; le verre et les cartes restent du jeu
+      const model = frame('cabinet_frame');
+      if (model) {
+        const posts = model.getObjectByName('cab_posts');
+        if (posts) posts.removeFromParent(); // le cadre doré du verre les a déjà
+        body.add(model);
+      } else {
+        add(rbox(L, 0.62, D, 0.04), k.woodDeep, 0, 0.31, 0);
+        for (const side of [-1, 1]) for (const x of [-L / 4, L / 4]) add(rbox(L / 2 - 0.12, 0.36, 0.03, 0.02), k.woodLight, x, 0.32, side * (D / 2));
+      }
       const cage = glassBox(L - 0.04, 0.38, D - 0.04);
       cage.position.y = 0.62;
       body.add(cage);
@@ -460,8 +495,10 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
         body.add(front);
       }
       // Dessus vitré (vue de dessus : on voit les cartes), cerclé de bois
-      for (const z of [-D / 2, D / 2]) add(new THREE.BoxGeometry(L + 0.04, 0.05, 0.06), k.woodDeep, 0, 1.02, z);
-      for (const x of [-L / 2, L / 2]) add(new THREE.BoxGeometry(0.06, 0.05, D + 0.04), k.woodDeep, x, 1.02, 0);
+      if (!model) {
+        for (const z of [-D / 2, D / 2]) add(new THREE.BoxGeometry(L + 0.04, 0.05, 0.06), k.woodDeep, 0, 1.02, z);
+        for (const x of [-L / 2, L / 2]) add(new THREE.BoxGeometry(0.06, 0.05, D + 0.04), k.woodDeep, x, 1.02, 0);
+      }
       for (let i = 0; i < 4; i++) {
         const c = cardMesh(cards[i] ? cardFace(cards[i]) : null, 0.3);
         c.position.set(((i + 0.5) / 4 - 0.5) * (L - 0.25), 0.8, 0.05);
@@ -473,13 +510,18 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
       break;
     }
     case 'stand': {
-      add(rbox(0.62, 0.1, 0.62, 0.03), k.woodDeep, 0, 0.05, 0);
-      add(new THREE.CylinderGeometry(0.17, 0.2, 0.66, 16), k.marble, 0, 0.43, 0);
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        add(new THREE.CylinderGeometry(0.008, 0.008, 0.6, 4), k.gold, Math.cos(a) * 0.185, 0.43, Math.sin(a) * 0.185);
+      // Colonne cannelée en marbre, bagues et plateau dorés (Blender), sinon des cylindres
+      const model = frame('stand_frame');
+      if (model) body.add(model);
+      else {
+        add(rbox(0.62, 0.1, 0.62, 0.03), k.woodDeep, 0, 0.05, 0);
+        add(new THREE.CylinderGeometry(0.17, 0.2, 0.66, 16), k.marble, 0, 0.43, 0);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          add(new THREE.CylinderGeometry(0.008, 0.008, 0.6, 4), k.gold, Math.cos(a) * 0.185, 0.43, Math.sin(a) * 0.185);
+        }
+        add(new THREE.CylinderGeometry(0.28, 0.22, 0.07, 24), k.gold, 0, 0.8, 0);
       }
-      add(new THREE.CylinderGeometry(0.28, 0.22, 0.07, 24), k.gold, 0, 0.8, 0);
       const spin = new THREE.Group();
       const c = cardMesh(cards[0] ? cardFace(cards[0]) : null, 0.42);
       c.position.y = 1.18;
@@ -501,11 +543,16 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
         wall.add(m);
         return m;
       };
-      put(rbox(0.9, 0.42, 0.6, 0.04), k.woodDeep, 0, 0.21, -0.12);
-      put(rbox(0.86, 0.04, 0.38, 0.02), k.woodLight, 0, 0.44, -0.12);
-      put(rbox(0.92, 0.06, 0.26, 0.02), k.woodDeep, 0, 1.22, -0.33);
-      put(new THREE.BoxGeometry(0.9, 0.02, 0.02), k.gold, 0, 1.25, -0.2);
-      for (const x of [-0.36, 0.36]) put(new THREE.BoxGeometry(0.04, 0.2, 0.2), k.woodDeep, x, 1.1, -0.38);
+      // Banc à portes et planche à équerres (Blender), sinon des boîtes
+      const model = frame('shelf_frame');
+      if (model) wall.add(model);
+      else {
+        put(rbox(0.9, 0.42, 0.6, 0.04), k.woodDeep, 0, 0.21, -0.12);
+        put(rbox(0.86, 0.04, 0.38, 0.02), k.woodLight, 0, 0.44, -0.12);
+        put(rbox(0.92, 0.06, 0.26, 0.02), k.woodDeep, 0, 1.22, -0.33);
+        put(new THREE.BoxGeometry(0.9, 0.02, 0.02), k.gold, 0, 1.25, -0.2);
+        for (const x of [-0.36, 0.36]) put(new THREE.BoxGeometry(0.04, 0.2, 0.2), k.woodDeep, x, 1.1, -0.38);
+      }
       for (let i = 0; i < 3; i++) {
         const c = cardMesh(cards[i] ? cardFace(cards[i]) : null, 0.24);
         c.position.set((i - 1) * 0.29, 1.47, -0.4);

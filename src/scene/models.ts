@@ -11,11 +11,13 @@ let kit: THREE.Object3D | null = null;
 export async function loadKit(timeoutMs = 8000) {
   if (!CONFIG.models) return;
   try {
-    const gltf = await Promise.race([
-      new GLTFLoader().loadAsync(asset('models/kit.glb')),
+    const loader = new GLTFLoader();
+    const files = await Promise.race([
+      Promise.all(['kit', 'furniture'].map((f) => loader.loadAsync(asset(`models/${f}.glb`)))),
       new Promise<never>((_, ko) => setTimeout(() => ko(new Error('délai')), timeoutMs)),
     ]);
-    kit = gltf.scene;
+    kit = new THREE.Group();
+    for (const f of files) kit.add(...f.scene.children);
     // Couleurs du fichier en sRGB, lumière du jeu : un peu de brillance en moins
     kit.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
