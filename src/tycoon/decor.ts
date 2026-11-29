@@ -446,17 +446,23 @@ function bundleArt() {
   // Fenêtre et sachets en éventail
   ctx.fillStyle = '#fff4fa';
   ctx.beginPath();
-  ctx.roundRect(10, 22, 78, 62, 8);
+  ctx.roundRect(6, 20, 86, 70, 8);
   ctx.fill();
   ['#8fd6bb', '#ffad96', '#b9a8ff', '#ffd36b', '#8fc1ef'].forEach((col, i) => {
     ctx.save();
-    ctx.translate(49, 92);
-    ctx.rotate((i - 2) * 0.22);
+    ctx.translate(49, 100);
+    ctx.rotate((i - 2) * 0.26);
     ctx.fillStyle = col;
-    ctx.fillRect(-9, -62, 18, 48);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillRect(-9, -62, 18, 4);
-    ctx.fillRect(-5, -50, 3, 30);
+    ctx.fillRect(-12, -74, 24, 60);
+    ctx.strokeStyle = '#3a2947';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-12, -74, 24, 60);
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.fillRect(-12, -74, 24, 5);
+    ctx.fillStyle = '#fff8ef';
+    ctx.beginPath();
+    ctx.arc(0, -46, 7, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   });
   // Reflet sur la fenêtre
@@ -500,22 +506,47 @@ function classeurArt(color: string) {
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  ctx.fillRect(0, 0, 7, H);
-  for (let r = 0; r < 3; r++)
-    for (let k = 0; k < 2; k++) {
-      ctx.fillStyle = 'rgba(255,255,255,0.3)';
-      ctx.beginPath();
-      ctx.roundRect(14 + k * 23, 18 + r * 22, 18, 18, 3);
-      ctx.fill();
-    }
+  // Dos plus sombre et trois anneaux argentés qui le traversent
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(0, 0, 12, H);
+  for (const y of [18, 44, 70]) {
+    ctx.strokeStyle = '#e9edf2';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(10, y, 7, 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(80,80,100,0.6)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  // Pochette transparente sur la couverture, avec une carte vedette dedans
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.roundRect(20, 10, 38, 56, 5);
+  ctx.fill();
   ctx.fillStyle = '#fff8ef';
   ctx.beginPath();
-  ctx.roundRect(14, 5, 41, 9, 3);
+  ctx.roundRect(25, 15, 28, 42, 3);
   ctx.fill();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.55;
+  ctx.fillRect(28, 18, 22, 20);
+  ctx.globalAlpha = 1;
   ctx.fillStyle = '#f6c24a';
   ctx.beginPath();
-  ctx.arc(34, 80, 4, 0, Math.PI * 2);
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 3.5 : 8;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    ctx.lineTo(39 + Math.cos(a) * r, 28 + Math.sin(a) * r);
+  }
+  ctx.fill();
+  ctx.fillStyle = 'rgba(58,41,71,0.5)';
+  ctx.fillRect(28, 42, 22, 3);
+  ctx.fillRect(28, 48, 15, 3);
+  // Étiquette crème en bas
+  ctx.fillStyle = '#fff8ef';
+  ctx.beginPath();
+  ctx.roundRect(22, 72, 34, 9, 3);
   ctx.fill();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -637,7 +668,7 @@ function productLook(p: NonNullable<GridItem['product']>): Look {
     l = { geo: new THREE.BoxGeometry(0.34, 0.25, 0.12), mats: [[side, side, top, side, face, face]], step: 0.4, h: 0.25, inset: 0.06, tilt: 0 };
   } else if (p === 'classeur') {
     const cols = ['#5a8fd0', '#e2574c', '#6fc2a6', '#7a52a0'];
-    l = { geo: new THREE.BoxGeometry(0.19, 0.26, 0.055), mats: cols.map((c) => faced(classeurArt(c), new THREE.Color(c).getHex(), 0)), step: 0.23, h: 0.26, inset: 0.04, tilt: -0.06 };
+    l = { geo: new THREE.BoxGeometry(0.2, 0.26, 0.07), mats: cols.map((c) => faced(classeurArt(c), new THREE.Color(c).getHex(), 0)), step: 0.24, h: 0.26, inset: 0.04, tilt: -0.2 };
   } else if (p === 'peluche') {
     const pl = plushLook();
     l = { geo: pl.geo, mats: pl.mats, step: 0.22, h: 0.28, inset: 0.05, tilt: 0 };

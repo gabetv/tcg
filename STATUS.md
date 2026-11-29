@@ -433,7 +433,7 @@ Agents Haiku utilisés : 10 / 10
 | 1 | Sonnet : **non** (après un peu meilleur qu'avant) | matières plates « CG » ; petits yeux, collectionneur renfrogné ; mains et pieds peu lisibles ; cheveux lisses | lumière de contour, yeux + reflets, sourcils doux, baskets de couleur |
 | 2 | Sonnet : **non** (yeux corrigés, matières encore plates) | pas de reflet ni de dégradé | fini satiné + dégradé de hauteur — **vérifié par capture, pas revu par un critique** (plafond de 2 tours) |
 
-Restent ouverts : mains peu lisibles.
+Suite : mains plus grosses (rayon 0,056) ; anneau de lumière satiné sur les cheveux des clients (shader des personnages).
 
 ### Coiffures à mèches (Blender, `tools/blender/kit.py`)
 - Stries qui partent de l'épi et tournent un peu, pointes arrondies au bord, frange en mèches effilées
@@ -450,5 +450,4 @@ Restent ouverts : mains peu lisibles.
 - 103 tests (1 nouveau : verrouillage par rang, équilibre des revenus, sauvegarde)
 | Tour | Critique | Défaut | Correction |
 |---|---|---|---|
-| 1 | Sonnet : **non** | peluches lues comme des œufs ; sachets confondus avec des livres ; classeurs façon livres ; fenêtre du bundle peu lisible | mascotte assise en 4 couleurs ; sachets plus grands, sertis crantés, étoile ; liseré clair sur les bundles — **vérifié par capture, pas revu par un critique** (plafond de 2 tours). Restent mineurs : classeurs (anneaux non visibles) |
-
+| 1 | Sonnet : **non** | peluches lues comme des œufs ; sachets confondus avec des livres ; classeurs façon livres ; fenêtre du bundle peu lisible | mascotte assise en 4 couleurs ; sachets plus grands, sertis crantés, étoile ; liseré clair sur les bundles — **vérifié par capture, pas revu par un critique** (plafond de 2 tours). Suite : classeurs posés de biais avec dos sombre, trois anneaux argentés et une carte vedette dans une pochette ; fenêtre des bundles agrandie, sachets cernés |

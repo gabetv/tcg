@@ -239,7 +239,7 @@ export class TycoonScene extends THREE.Group {
   private readonly legGeo = new THREE.CapsuleGeometry(0.052, 0.1, 3, 8);
   private readonly shoeGeo = new THREE.SphereGeometry(0.06, 10, 8);
   private readonly armGeo = new THREE.CapsuleGeometry(0.042, 0.13, 3, 8);
-  private readonly handGeo = new THREE.SphereGeometry(0.048, 10, 8);
+  private readonly handGeo = new THREE.SphereGeometry(0.056, 12, 10);
   private readonly bagGeo = new THREE.BoxGeometry(0.15, 0.16, 0.07);
   private readonly bagHandleGeo = new THREE.TorusGeometry(0.04, 0.008, 6, 12, Math.PI);
   private readonly shoeMat = new THREE.MeshStandardMaterial({ color: 0x3a2d3f, roughness: 0.5 });
@@ -343,10 +343,13 @@ export class TycoonScene extends THREE.Group {
         float hK = smoothstep(0.0, 1.15, vRimH);
         vec3 low = gl_FragColor.rgb * gl_FragColor.rgb * 1.15;
         gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, low, 0.35), gl_FragColor.rgb * vec3(1.06, 1.03, 0.98), hK);
+        ${hairShine ? 'float ny = geometryNormal.y; float band = smoothstep(0.3, 0.55, ny) * (1.0 - smoothstep(0.62, 0.85, ny)); gl_FragColor.rgb += band * 0.22 * vec3(1.0, 0.95, 0.88) * (0.4 + gl_FragColor.rgb);' : ''}
         #include <dithering_fragment>`,
       );
     };
-    c.customProgramCacheKey = () => 'rim';
+    // Cheveux : un anneau de lumière satiné sur le haut de la tête (comme les figurines chibi)
+    const hairShine = !!m.userData.hair;
+    c.customProgramCacheKey = () => (hairShine ? 'rim-hair' : 'rim');
     this.rimMats.set(m, c);
     this.rimMats.set(c, c);
     return c;
@@ -1062,6 +1065,7 @@ export class TycoonScene extends THREE.Group {
     if (kind === 'client') {
       // Cheveux : une calotte de couleur, parfois une petite houppe
       const hair = new THREE.MeshStandardMaterial({ color: HAIRS[Math.floor(((c.look * 13.7) % 1) * HAIRS.length)], roughness: 0.75 });
+      hair.userData.hair = true;
       // Coiffure du kit (carré, chignon, épis, queue de cheval, boucles), sinon une calotte
       const style = kitPart(HAIR_STYLES[Math.floor(((c.look * 7.77) % 1) * HAIR_STYLES.length)]);
       if (style) {
