@@ -411,6 +411,8 @@ export interface CraftOut {
   packs: THREE.Mesh[];
   /** Ce qui tourne sur lui-même (carte du présentoir) */
   spinners: THREE.Object3D[];
+  /** Feuillages qui ondulent */
+  sway?: THREE.Object3D[];
 }
 
 /** Un meuble habillé, centré sur son emprise (posé sur y = 0). */
@@ -566,6 +568,9 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
       if (model) {
         model.rotation.y = (it.x * 1.7 + it.z) % (Math.PI * 2);
         body.add(model);
+        model.traverse((o) => {
+          if (/leaves|flowers|stems/.test(o.name)) out.sway?.push(o);
+        });
         break;
       }
       const pot = new THREE.MeshStandardMaterial({ color: 0xd98c6a, roughness: 0.8 });

@@ -42,6 +42,8 @@ export interface TycoonHooks extends SimHooks {
   vipArrived?(id: number): void;
   /** Un papier vient d'être ramassé (à la main ou par l'agent d'entretien) */
   cleaned?(byHand: boolean): void;
+  /** Couleur de l'article d'un rayon (pour le voir en main) */
+  productColor?(itemId: string): number;
   /** Le personnage du joueur a fini une tâche (ok = elle a servi à quelque chose) */
   taskDone?(task: Task, ok: boolean): void;
 }
@@ -159,7 +161,23 @@ interface Body {
   arms: THREE.Object3D[];
   /** Sac rose dans la main droite après un achat */
   bag: THREE.Object3D | null;
+  /** Tête (pivot au cou) : elle regarde autour, hoche, dit non */
+  head: THREE.Group;
+  /** Yeux et reflets (clignement) */
+  eyes: THREE.Object3D[];
+  /** Prochain clignement (s) */
+  blink: number;
+  /** Réaction en cours (saut de joie, non de la tête, déception, émerveillement) */
+  react: { kind: Reaction; t: number } | null;
+  /** Article tenu en main en allant à la caisse */
+  held: THREE.Mesh | null;
+  heldItem: string | undefined;
 }
+
+type Reaction = 'hop' | 'no' | 'sad' | 'wow' | 'cheer';
+/** Réaction d'un client selon ce qu'il pense */
+const REACT: Partial<Record<Thought, Reaction>> = { content: 'hop', bonplan: 'hop', cher: 'no', rupture: 'sad', file: 'sad', sale: 'no', vitrine: 'wow', collection: 'wow' };
+const REACT_TIME: Record<Reaction, number> = { hop: 0.75, no: 0.8, sad: 1.4, wow: 1.1, cheer: 1.2 };
 
 /** Pantalons (clients) */
 const PANTS = [0x3d4f7a, 0x5b6f9e, 0x6b5243, 0x4a4a55, 0x7d6f8f];
@@ -217,6 +235,14 @@ export class TycoonScene extends THREE.Group {
   private readonly bagHandleGeo = new THREE.TorusGeometry(0.04, 0.008, 6, 12, Math.PI);
   private readonly shoeMat = new THREE.MeshStandardMaterial({ color: 0x3a2d3f, roughness: 0.5 });
   private readonly bagMat = new THREE.MeshStandardMaterial({ color: 0xf08fb0, roughness: 0.55 });
+  private readonly heldGeo = new THREE.BoxGeometry(0.09, 0.12, 0.025);
+  private readonly coinGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.018, 20);
+  private readonly heldMats = new Map<number, THREE.MeshStandardMaterial>();
+  private heldMat(color: number) {
+    let m = this.heldMats.get(color);
+    if (!m) this.heldMats.set(color, (m = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.25 })));
+    return m;
+  }
   private readonly headGeo = new THREE.SphereGeometry(0.18, 16, 12);
   private readonly eyeGeo = new THREE.SphereGeometry(0.022, 8, 6);
   private readonly eyeMat = new THREE.MeshBasicMaterial({ color: 0x3a2947 });
@@ -274,6 +300,11 @@ export class TycoonScene extends THREE.Group {
 
   private hooks: TycoonHooks = NEUTRAL_HOOKS;
   private readonly key: THREE.DirectionalLight;
+  /** Battants de la porte (charnières) et leur ouverture (rad) */
+  private doorLeaves: THREE.Object3D[] = [];
+  private doorOpen = 0;
+  /** Feuillages qui ondulent */
+  private readonly swayers: THREE.Object3D[] = [];
   private readonly shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
   /** Zoom calculé pour remplir l'écran (celui où l'on revient). */
   private autoZoom = 1.45;
@@ -453,6 +484,28 @@ export class TycoonScene extends THREE.Group {
       post.position.set(0.02, 0.85, z);
       this.room.add(post);
     }
+    // Deux battants vitrés qui s'ouvrent vers l'intérieur quand quelqu'un arrive
+    this.doorLeaves = [];
+    for (const side of [1, -1]) {
+      const hinge = new THREE.Group();
+      hinge.position.set(0.02, 0, side > 0 ? door.z : door.z + 1);
+      const z = side * 0.25;
+      const low = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.62, 0.46), mint);
+      low.position.set(0, 0.33, z);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.86, 0.4), k.glass);
+      glass.position.set(0, 1.07, z);
+      glass.renderOrder = 4;
+      const bars = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 0.46), mint);
+      bars.position.set(0, 1.53, z);
+      const stile = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.9, 0.04), mint);
+      stile.position.set(0, 1.07, side * 0.48);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.025), k.gold);
+      handle.position.set(0.04, 0.9, side * 0.42);
+      hinge.add(low, glass, bars, stile, handle);
+      hinge.userData.side = side;
+      this.room.add(hinge);
+      this.doorLeaves.push(hinge);
+    }
     const top = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 1.24), mint);
     top.position.set(0.02, 1.68, door.z + 0.5);
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), k.gold);
@@ -468,7 +521,7 @@ export class TycoonScene extends THREE.Group {
 
   /** Un meuble du plan (boîtes simples, une silhouette par sorte). */
   private makeItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { cards?: number[] }, ghost?: THREE.Material): THREE.Group {
-    if (!ghost) return craftItem(it, (n) => this.hooks.cardFace(n), { packs: this.packItems, spinners: this.spinners });
+    if (!ghost) return craftItem(it, (n) => this.hooks.cardFace(n), { packs: this.packItems, spinners: this.spinners, sway: this.swayers });
     const g = new THREE.Group();
     const cells = footprint(it);
     const minX = Math.min(...cells.map((c) => c.x));
@@ -566,6 +619,7 @@ export class TycoonScene extends THREE.Group {
     this.furn.clear();
     this.packItems = [];
     this.spinners.length = 0;
+    this.swayers.length = 0;
     this.rayonViews.clear();
     this.pickables = [...this.room.children.filter((o) => o.userData.kind === 'counter')];
     for (const it of g.items) {
@@ -831,6 +885,24 @@ export class TycoonScene extends THREE.Group {
       apron.position.set(0, 0.3, 0.14);
       bob.add(hat, brim, apron);
     }
+    // Tout ce qui est au-dessus du cou passe dans la tête (pivot au cou) : elle peut tourner, hocher
+    const headG = new THREE.Group();
+    headG.position.y = 0.52;
+    for (const ch of [...bob.children]) {
+      if (ch.position.y <= 0.5) continue;
+      ch.position.y -= 0.52;
+      headG.add(ch);
+    }
+    bob.add(headG);
+    const eyes = headG.children.filter((ch) => (ch as THREE.Mesh).geometry === this.eyeBigGeo || (ch as THREE.Mesh).geometry === this.glintGeo);
+    // Article pris en rayon, dans la main gauche jusqu'à la caisse
+    let held: THREE.Mesh | null = null;
+    if (kind === 'client') {
+      held = new THREE.Mesh(this.heldGeo, this.heldMat(0xf29bb4));
+      held.position.set(0, -0.24, 0.03);
+      held.visible = false;
+      arms[0].add(held);
+    }
     const blob = new THREE.Mesh(this.blobGeo, this.blobMat);
     blob.rotation.x = -Math.PI / 2;
     blob.position.y = 0.01;
@@ -841,11 +913,11 @@ export class TycoonScene extends THREE.Group {
     gsap.to(root.scale, { x: size, y: size, z: size, duration: 0.3, ease: 'back.out(2)' });
     this.world.add(root);
     root.userData.kind = kind;
-    return { root, bob, phase: c.look * 10, legs, arms, bag };
+    return { root, bob, phase: c.look * 10, legs, arms, bag, head: headG, eyes, blink: 1 + c.look * 4, react: null, held, heldItem: undefined };
   }
 
   /** Fait marcher / tourner un personnage vers son état. */
-  private pose(b: Body, w: { x: number; z: number; heading: number; moving: boolean; speed: number }, dt: number, working = false, carry = false) {
+  private pose(b: Body, w: { x: number; z: number; heading: number; moving: boolean; speed: number }, dt: number, working = false, carry = false, look = false) {
     b.root.position.set(w.x, 0, w.z);
     for (const o of b.root.children) if (o.userData.pulse) o.scale.setScalar(1 + 0.18 * Math.sin(performance.now() / 220));
     const dy = Math.atan2(Math.sin(w.heading - b.root.rotation.y), Math.cos(w.heading - b.root.rotation.y));
@@ -869,6 +941,65 @@ export class TycoonScene extends THREE.Group {
       b.bag.visible = carry;
       if (carry) gsap.from(b.bag.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.35, ease: 'back.out(2)' });
     }
+    this.life(b, w.moving, dt, look);
+  }
+
+  /** Ce qui fait vivre un personnage : il respire, cligne des yeux, regarde autour de lui, réagit. */
+  private life(b: Body, moving: boolean, dt: number, look = false) {
+    const t = performance.now() / 1000 + b.phase;
+    // Respiration (à l'arrêt)
+    b.bob.scale.y = moving ? 1 : 1 + Math.sin(t * 2.2) * 0.018;
+    // Clignement : les yeux se ferment 0,12 s toutes les 2 à 5 s
+    b.blink -= dt;
+    const shut = b.blink < 0;
+    for (const e of b.eyes) e.scale.y = shut ? 0.12 : (e as THREE.Mesh).geometry === this.eyeBigGeo ? 1.25 : 1;
+    if (b.blink < -0.12) b.blink = 2 + ((t * 7.3) % 3);
+    // Regard : il tourne la tête en regardant les rayons, la redresse en marchant
+    const k = 1 - Math.exp(-dt * 6);
+    const yaw = look ? Math.sin(t * 0.9) * 0.55 + Math.sin(t * 2.3) * 0.12 : 0;
+    const nod = look ? Math.sin(t * 0.7) * 0.12 + 0.05 : 0;
+    b.head.rotation.y += (yaw - b.head.rotation.y) * k;
+    b.head.rotation.x += (nod - b.head.rotation.x) * k;
+    b.root.position.y = 0;
+    // Réactions
+    const r = b.react;
+    if (!r) return;
+    r.t += dt;
+    const p = r.t / REACT_TIME[r.kind];
+    if (p >= 1) {
+      b.react = null;
+      return;
+    }
+    const fade = Math.sin(Math.PI * Math.min(1, p * 1.2));
+    if (r.kind === 'hop' || r.kind === 'cheer') {
+      // Deux petits sauts, les bras en l'air
+      b.root.position.y = Math.abs(Math.sin(p * Math.PI * (r.kind === 'cheer' ? 3 : 2))) * 0.22;
+      for (const a of b.arms) a.rotation.x = -2.6 * fade;
+      b.arms[0].rotation.z = -0.14 - 0.35 * fade;
+      b.arms[1].rotation.z = 0.14 + 0.35 * fade;
+      if (r.kind === 'cheer') b.root.rotation.y += dt * 9 * fade;
+    } else if (r.kind === 'no') {
+      b.head.rotation.y = Math.sin(r.t * 22) * 0.45 * fade;
+    } else if (r.kind === 'sad') {
+      // Épaules qui tombent, tête basse
+      b.head.rotation.x = 0.45 * fade;
+      b.bob.position.y -= 0.04 * fade;
+      for (const a of b.arms) a.rotation.x = 0.15 * fade;
+    } else if (r.kind === 'wow') {
+      // Penché vers la vitrine, la tête qui hoche
+      b.bob.rotation.x = 0.22 * fade;
+      b.head.rotation.x = -0.2 * fade + Math.sin(r.t * 12) * 0.08 * fade;
+    }
+  }
+
+  /** Un personnage réagit (bulle de pensée, mission accomplie…). */
+  private reactBody(b: Body | null | undefined, kind: Reaction) {
+    if (b) b.react = { kind, t: 0 };
+  }
+
+  /** Ton personnage fête quelque chose (mission accomplie) : saut et tour sur lui-même. */
+  cheer() {
+    this.reactBody(this.playerBody, 'cheer');
   }
 
   // ---------- Vue ----------
@@ -1183,6 +1314,7 @@ export class TycoonScene extends THREE.Group {
         // Le montant sort de la caisse (pas de la tête du client, où s'affiche sa bulle)
         const till = this.sim.map.fixtures.find((f) => f.kind === 'counter')!.cells[0];
         this.sale(till.x + 0.5, till.z + 0.4, this.hooks.sell(e.item));
+        this.popTill(till.x + 0.5, till.z + 0.45);
       }
       else if (e.t === 'thought') this.think(e.id, e.kind);
       else if (e.t === 'litter') this.addLitter(e.x, e.z);
@@ -1203,13 +1335,31 @@ export class TycoonScene extends THREE.Group {
     this.updateBubbles(dt);
     this.updateStock();
     for (const sp of this.spinners) sp.rotation.y += dt * 0.9;
+    // Feuillages qui ondulent, chacun à son rythme
+    const now = performance.now() / 1000;
+    this.swayers.forEach((o, i) => {
+      o.rotation.z = Math.sin(now * 1.3 + i * 1.7) * 0.035;
+      o.rotation.x = Math.cos(now * 1.1 + i) * 0.025;
+    });
+    this.updateDoor(dt);
     for (const c of this.sim.customers) {
       let b = this.bodies.get(c.id);
       if (!b) {
         b = this.makeBody(c, c.vip ? 'vip' : 'client');
         this.bodies.set(c.id, b);
       }
-      this.pose(b, c, dt, false, c.slot === -2);
+      this.pose(b, c, dt, false, c.slot === -2, c.state === 'browse' || c.state === 'wait' || c.state === 'queue');
+      // L'article pris en rayon, tenu jusqu'à la caisse (couleur du produit)
+      const holding = !!c.item && (c.state === 'toQueue' || c.state === 'queue' || c.state === 'pay');
+      if (b.held) {
+        if (holding && b.heldItem !== c.item) {
+          b.heldItem = c.item;
+          b.held.material = this.heldMat(this.hooks.productColor?.(c.item!) ?? 0xf29bb4);
+          gsap.fromTo(b.held.scale, { x: 0.01, y: 0.01, z: 0.01 }, { x: 1, y: 1, z: 1, duration: 0.3, ease: 'back.out(2.5)' });
+        }
+        b.held.visible = holding;
+        if (holding) b.arms[0].rotation.x += (-0.7 - b.arms[0].rotation.x) * Math.min(1, dt * 10);
+      }
     }
     // Employés qui circulent
     for (const [role, b] of this.workerBodies) {
@@ -1238,6 +1388,34 @@ export class TycoonScene extends THREE.Group {
       const paying = this.sim.customers.some((c) => c.state === 'pay');
       this.pose(this.cashierBody, { x: COUNTER[0].x + 1, z: COUNTER[0].z - 0.45, heading: 0, moving: false, speed: 1.4 }, dt, paying);
     }
+  }
+
+  /** La porte s'ouvre quand quelqu'un est tout près (dedans ou dehors), se referme ensuite. */
+  private updateDoor(dt: number) {
+    if (!this.doorLeaves.length) return;
+    const d = this.sim.map.door;
+    const near = (p: { x: number; z: number }) => Math.hypot(p.x - 0.1, p.z - (d.z + 0.5)) < 1.35;
+    const busy = this.sim.customers.some(near) || this.sim.workers.some(near) || near(this.sim.player);
+    const want = busy ? 1.3 : 0;
+    this.doorOpen += (want - this.doorOpen) * Math.min(1, dt * (busy ? 7 : 3));
+    for (const h of this.doorLeaves) h.rotation.y = h.userData.side * this.doorOpen;
+  }
+
+  /** Une vente : le tiroir-caisse sort et rentre, une pièce saute en tournant. */
+  private popTill(x: number, z: number) {
+    const drawer = this.room.getObjectByName('reg_drawer');
+    if (drawer) {
+      const base = (drawer.userData.baseZ ??= drawer.position.z) as number;
+      gsap.killTweensOf(drawer.position);
+      gsap.timeline().to(drawer.position, { z: base + 0.12, duration: 0.12, ease: 'power2.out' }).to(drawer.position, { z: base, duration: 0.25, delay: 0.35, ease: 'power2.in' });
+    }
+    const coin = new THREE.Mesh(this.coinGeo, shopKit().gold);
+    coin.rotation.x = Math.PI / 2;
+    coin.position.set(x, 1.15, z);
+    this.world.add(coin);
+    gsap.to(coin.position, { y: 1.9, duration: 0.5, ease: 'power2.out' });
+    gsap.to(coin.rotation, { z: Math.PI * 4, duration: 0.7, ease: 'none' });
+    gsap.to(coin.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 0.25, delay: 0.5, ease: 'back.in(2)', onComplete: () => this.world.remove(coin) });
   }
 
   /** Ton personnage : il marche, ramasse (accroupi), porte un carton, range, encaisse. */
@@ -1376,6 +1554,8 @@ export class TycoonScene extends THREE.Group {
   /** Bulle de pensée au-dessus d'un client. */
   private think(id: number, kind: Thought) {
     this.hooks.thought(kind);
+    const r = REACT[kind];
+    if (r) this.reactBody(this.bodies.get(id), r);
     if (!this.bubbleMats.has(kind)) this.bubbleMats.set(kind, new THREE.SpriteMaterial({ map: bubbleTexture(kind), depthWrite: false }));
     const old = this.bubbles.find((b) => b.id === id);
     if (old) old.t = 99; // une seule bulle à la fois par client

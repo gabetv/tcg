@@ -344,6 +344,12 @@ Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 ut
 - Planche d'aperçu rendue par Blender (Eevee) pour vérifier les formes avant intégration ; 3 tours de corrections (visière disparue, frange, feuilles)
 - **Meubles** (`tools/blender/furniture.py` → `public/models/furniture.glb`, 470 Ko) : gondole (montants cintrés, dos à lames, fronton à liseré doré, rails de prix dorés), vitrine (panneaux en relief, moulures dorées), présentoir (colonne cannelée, bagues dorées), étagère murale (banc à portes, équerres), comptoir 2 cases (panneaux roses encadrés, plateau de marbre veiné). Arêtes adoucies (biseau) ; coordonnées de texture en boîte : le jeu y pose son bois veiné, son or et son marbre (matières nommées par rôle). Les articles, le verre et les cartes restent faits par le jeu. Planche : `refs/planches/meubles-blender.png`
 
+### Animations de la boutique ✅ (sans critique)
+- **Personnages** : tête sur un pivot au cou ; respiration à l'arrêt ; clignement des yeux (toutes les 2–5 s) ; ils regardent autour d'eux en rayon, dans la file et en attendant
+- **Réactions** (avec la bulle) : petit saut bras en l'air (content, bon plan), non de la tête (trop cher, sale), épaules qui tombent (rupture, attente), penché vers la vitrine (émerveillé) ; **ton personnage saute et tourne** quand une mission est accomplie
+- **Article en main** : le client porte ce qu'il a pris (couleur du produit) jusqu'à la caisse, puis le sac rose
+- **Décor** : porte à deux battants vitrés qui s'ouvrent quand quelqu'un approche ; à chaque vente le tiroir-caisse sort et une pièce d'or saute en tournant ; les feuillages des plantes ondulent
+
 ## Suite
 - **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués
 - Performances sur un vrai téléphone (nombre de meubles et de clients au maximum)

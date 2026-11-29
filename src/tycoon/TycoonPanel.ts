@@ -247,6 +247,7 @@ export class TycoonPanel {
       this.say('🃏 Un collectionneur (couronne dorée) veut te parler : touche-le !', 7000);
     },
     taskDone: (task, ok) => this.taskDone(task, ok),
+    productColor: (id) => ({ booster: 0xf29bb4, coffret: 0x8a63c9, etuis: 0x7fc4ff })[rayons(this.eco).find((r) => r.id === id)?.product ?? 'booster'],
     cleaned: (byHand) => {
       this.say('🧹 Papier ramassé');
       if (byHand) this.mission('clean');
@@ -413,6 +414,7 @@ export class TycoonPanel {
       this.say(`🎯 Mission accomplie : ${MISSIONS[m.kind].text(m.goal)} → touche 🎯 pour ta récompense`, 6000);
       this.importantUntil = performance.now() + 6000;
       gsap.fromTo(this.missionBtn, { scale: 1.5, rotate: -15 }, { scale: 1, rotate: 0, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
+      this.scene?.cheer();
     }
   }
 
