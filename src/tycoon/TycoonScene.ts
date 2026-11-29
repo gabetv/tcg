@@ -243,6 +243,8 @@ export class TycoonScene extends THREE.Group {
   private readonly bagGeo = new THREE.BoxGeometry(0.15, 0.16, 0.07);
   private readonly bagHandleGeo = new THREE.TorusGeometry(0.04, 0.008, 6, 12, Math.PI);
   private readonly shoeMat = new THREE.MeshStandardMaterial({ color: 0x3a2d3f, roughness: 0.5 });
+  /** Baskets de couleur : les pieds se détachent du sol */
+  private readonly shoeMats = [0xfaf6f0, 0xf29bb4, 0x6fc2a6, 0xf6c84a, 0x7fa8e0, 0x3a2d3f].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.5 }));
   private readonly bagMat = new THREE.MeshStandardMaterial({ color: 0xf08fb0, roughness: 0.55 });
   private readonly heldGeo = new THREE.BoxGeometry(0.09, 0.12, 0.025);
   private readonly coinGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.018, 20);
@@ -296,8 +298,13 @@ export class TycoonScene extends THREE.Group {
   private readonly hairGeo = new THREE.SphereGeometry(0.19, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
   private readonly tuftGeo = new THREE.ConeGeometry(0.05, 0.12, 8);
   private readonly cheekMat = new THREE.MeshBasicMaterial({ color: 0xff9fb0 });
-  private readonly eyeBigGeo = new THREE.SphereGeometry(0.03, 10, 8);
-  private readonly glintGeo = new THREE.SphereGeometry(0.009, 6, 4);
+  /** Sourcils (petites capsules sombres), nez, boutons de chemise */
+  private readonly browGeo = new THREE.CapsuleGeometry(0.009, 0.042, 3, 6);
+  private readonly noseGeo = new THREE.SphereGeometry(0.024, 10, 8);
+  private readonly buttonGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.01, 10);
+  private readonly buttonMat = new THREE.MeshStandardMaterial({ color: 0xfff6e8, roughness: 0.4 });
+  private readonly eyeBigGeo = new THREE.SphereGeometry(0.036, 12, 10);
+  private readonly glintGeo = new THREE.SphereGeometry(0.012, 8, 6);
   private readonly glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   private readonly emptyMat = new THREE.SpriteMaterial({ map: labelTexture('⚠️ VIDE', '#e2574c', '#fff'), depthWrite: false, transparent: true });
   private readonly smileGeo = new THREE.TorusGeometry(0.035, 0.008, 6, 12, Math.PI);
@@ -310,6 +317,40 @@ export class TycoonScene extends THREE.Group {
   private siteBuild: { start: number; end: number } | null = null;
   private builder: { b: Body; x: number; z: number; to: number; heading: number; moving: boolean; wait: number; knock: number } | null = null;
   private readonly mats = new Map<number, THREE.MeshStandardMaterial>();
+  /** Matières des personnages avec lumière de contour (une copie par matière d'origine) */
+  private readonly rimMats = new Map<THREE.Material, THREE.Material>();
+  /** Repère du sol de la boutique (hauteur dans le dégradé des personnages) */
+  private readonly worldInv = { value: new THREE.Matrix4() };
+
+  /** Une lumière douce sur le bord des formes : les personnages se détachent, moins « plastique mat ». */
+  private rimOf(m: THREE.Material) {
+    let r = this.rimMats.get(m);
+    if (r) return r;
+    if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m;
+    const c = (m as THREE.MeshStandardMaterial).clone();
+    // Fini satiné de jouet en vinyle : un vrai reflet doux, sans devenir métallique
+    if (c.metalness < 0.2) c.roughness = Math.min(c.roughness, 0.42);
+    c.onBeforeCompile = (sh) => {
+      sh.uniforms.uWorldInv = this.worldInv;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vRimH;\nuniform mat4 uWorldInv;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvRimH = (uWorldInv * modelMatrix * vec4(transformed, 1.0)).y;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRimH;').replace(
+        '#include <dithering_fragment>',
+        `float rimK = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 2.6);
+        gl_FragColor.rgb += rimK * 0.3 * vec3(1.0, 0.96, 0.9) * (0.35 + gl_FragColor.rgb);
+        // Plus sombre et plus saturé vers les pieds, plus chaud vers la tête (volume de figurine)
+        float hK = smoothstep(0.0, 1.15, vRimH);
+        vec3 low = gl_FragColor.rgb * gl_FragColor.rgb * 1.15;
+        gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, low, 0.35), gl_FragColor.rgb * vec3(1.06, 1.03, 0.98), hK);
+        #include <dithering_fragment>`,
+      );
+    };
+    c.customProgramCacheKey = () => 'rim';
+    this.rimMats.set(m, c);
+    this.rimMats.set(c, c);
+    return c;
+  }
   private tapStart: { x: number; y: number } | null = null;
 
 
@@ -942,7 +983,8 @@ export class TycoonScene extends THREE.Group {
       leg.position.y = -0.1;
       // Basket du kit (dessus sombre + semelle claire), sinon une sphère aplatie
       const model = kitPart('shoe');
-      const shoe = model ? paint(model, (m) => (m.name.includes('upper') ? this.shoeMat : null)) : new THREE.Mesh(this.shoeGeo, this.shoeMat);
+      const shoeMat = kind === 'client' ? this.shoeMats[Math.floor(((c.look * 11.3) % 1) * this.shoeMats.length)] : kind === 'vip' ? this.shoeMats[3] : this.shoeMat;
+      const shoe = model ? paint(model, (m) => (m.name.includes('upper') ? shoeMat : null)) : new THREE.Mesh(this.shoeGeo, shoeMat);
       shoe.position.set(0, -0.19, 0.03);
       if (!model) shoe.scale.set(1, 0.6, 1.45);
       hip.add(leg, shoe);
@@ -956,12 +998,21 @@ export class TycoonScene extends THREE.Group {
       shoulder.rotation.z = side * 0.14;
       const arm = new THREE.Mesh(this.armGeo, outfit);
       arm.position.y = -0.1;
+      arm.scale.set(1.25, 1, 1.25); // des bras moins fluets
       const hand = new THREE.Mesh(this.handGeo, skin);
       hand.position.y = -0.21;
       shoulder.add(arm, hand);
       bob.add(shoulder);
       return shoulder;
     });
+    if (kind === 'client' || kind === 'vip') {
+      for (const y of [0.45, 0.36, 0.27]) {
+        const btn = new THREE.Mesh(this.buttonGeo, this.buttonMat);
+        btn.rotation.x = Math.PI / 2;
+        btn.position.set(0, y, 0.131 + (0.45 - y) * 0.02);
+        bob.add(btn);
+      }
+    }
     let bag: THREE.Object3D | null = null;
     if (kind === 'client') {
       bag = new THREE.Group();
@@ -982,13 +1033,31 @@ export class TycoonScene extends THREE.Group {
       eye.position.set(x, 0.67, 0.162);
       eye.scale.set(1, 1.25, 0.6);
       const glint = new THREE.Mesh(this.glintGeo, this.glintMat);
-      glint.position.set(x + 0.01, 0.685, 0.18);
+      glint.position.set(x + 0.012, 0.69, 0.185);
       bob.add(eye, glint);
     }
     const smile = new THREE.Mesh(this.smileGeo, this.eyeMat);
-    smile.position.set(0, 0.615, 0.168);
+    smile.position.set(0, 0.6, 0.165);
     smile.rotation.z = Math.PI;
+    smile.rotation.x = -0.35;
     bob.add(smile);
+    // Sourcils (un peu de caractère : penchés selon la personne), petit nez, joues roses
+    const tilt = (((c.look * 3.71) % 1) - 0.5) * 0.16;
+    for (const side of [-1, 1]) {
+      const brow = new THREE.Mesh(this.browGeo, this.eyeMat);
+      brow.rotation.z = Math.PI / 2 - side * (0.12 + tilt);
+      brow.rotation.y = side * 0.35;
+      brow.position.set(side * 0.07, 0.738, 0.138);
+      bob.add(brow);
+      const cheek = new THREE.Mesh(this.eyeGeo, this.cheekMat);
+      cheek.scale.set(1.5, 0.85, 0.5);
+      cheek.position.set(side * 0.112, 0.618, 0.142);
+      bob.add(cheek);
+    }
+    const nose = new THREE.Mesh(this.noseGeo, skin);
+    nose.scale.set(1, 0.85, 0.8);
+    nose.position.set(0, 0.638, 0.176);
+    bob.add(nose);
     bob.add(body, head);
     if (kind === 'client') {
       // Cheveux : une calotte de couleur, parfois une petite houppe
@@ -1011,13 +1080,6 @@ export class TycoonScene extends THREE.Group {
         tuft.rotation.z = -0.4;
         bob.add(tuft);
       }
-      // Joues roses
-      for (const x of [-0.11, 0.11]) {
-        const cheek = new THREE.Mesh(this.eyeGeo, this.cheekMat);
-        cheek.scale.set(1.4, 0.8, 0.5);
-        cheek.position.set(x, 0.6, 0.15);
-        bob.add(cheek);
-      }
     }
     if (kind === 'vip') {
       const model = kitPart('crown');
@@ -1035,9 +1097,12 @@ export class TycoonScene extends THREE.Group {
       const gold = new THREE.MeshStandardMaterial({ color: 0xf6c24a, metalness: 0.5, roughness: 0.35 });
       const capModel = kitPart('cap');
       const hat = capModel ? paint(capModel, () => gold) : new THREE.Mesh(this.hatGeo, gold);
-      hat.position.y = capModel ? 0.64 : 0.8;
-      const brim = capModel ? new THREE.Group() : new THREE.Mesh(this.brimGeo, gold);
-      brim.position.set(0, 0.78, 0.17);
+      // La calotte commence au-dessus des sourcils : le visage reste visible
+      hat.position.y = capModel ? 0.715 : 0.8;
+      hat.rotation.x = -0.12;
+      const brim = new THREE.Mesh(this.brimGeo, gold);
+      brim.position.set(0, 0.775, 0.2);
+      brim.rotation.x = 0.18;
       const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), gold);
       star.position.set(0, 0.44, 0.15);
       star.scale.set(1, 1, 0.4);
@@ -1060,9 +1125,11 @@ export class TycoonScene extends THREE.Group {
       const tint = new THREE.MeshStandardMaterial({ color: STAFF_COLORS[kind], roughness: 0.6 });
       const capModel = kitPart('cap');
       const hat = capModel ? paint(capModel, () => tint) : new THREE.Mesh(this.hatGeo, tint);
-      hat.position.y = capModel ? 0.64 : 0.8;
-      const brim = capModel ? new THREE.Group() : new THREE.Mesh(this.brimGeo, tint);
-      brim.position.set(0, 0.78, 0.17);
+      hat.position.y = capModel ? 0.715 : 0.8;
+      hat.rotation.x = -0.12;
+      const brim = new THREE.Mesh(this.brimGeo, tint);
+      brim.position.set(0, 0.775, 0.2);
+      brim.rotation.x = 0.18;
       const apron = new THREE.Mesh(this.apronGeo, tint);
       apron.position.set(0, 0.3, 0.14);
       bob.add(hat, brim, apron);
@@ -1095,6 +1162,10 @@ export class TycoonScene extends THREE.Group {
     gsap.to(root.scale, { x: size, y: size, z: size, duration: 0.3, ease: 'back.out(2)' });
     this.world.add(root);
     root.userData.kind = kind;
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && mesh !== blob && !Array.isArray(mesh.material)) mesh.material = this.rimOf(mesh.material);
+    });
     return { root, bob, phase: c.look * 10, legs, arms, bag, head: headG, eyes, blink: 1 + c.look * 4, react: null, held, heldItem: undefined };
   }
 
@@ -1530,6 +1601,8 @@ export class TycoonScene extends THREE.Group {
   // ---------- Boucle ----------
   update(dt: number) {
     if (!this.visible) return;
+    this.world.updateMatrixWorld();
+    this.worldInv.value.copy(this.world.matrixWorld).invert();
     this.sim.step(dt);
     for (const e of this.sim.events) {
       if (e.t === 'gone') {

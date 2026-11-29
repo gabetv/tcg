@@ -422,3 +422,16 @@ Agents Haiku utilisés : 10 / 10
 - Corrigé au passage : la barre d'avancée de la fiche des rangs ne s'affichait pas
 - 102 tests (2 nouveaux : travaux, rang, finir plus tôt, sauvegarde ; bonus de clients)
 
+### Personnages plus soignés
+- **Casquettes** du joueur et des employés remontées au-dessus des sourcils, avec une visière : leur visage se voit enfin (avant, la calotte descendait sous les yeux)
+- **Visages** : yeux 20 % plus grands avec un reflet net, sourcils doux (air aimable), petit nez, joues roses pour tous
+- **Fini de figurine en vinyle** (matières des personnages seulement) : reflet satiné, lumière de contour douce, teinte plus sombre et saturée vers les pieds, plus chaude vers la tête
+- Bras un peu plus épais, boutons sur la chemise des clients, baskets de couleur (blanc, rose, menthe, moutarde, bleu)
+
+| Tour | Critique | Défaut | Correction |
+|---|---|---|---|
+| 1 | Sonnet : **non** (après un peu meilleur qu'avant) | matières plates « CG » ; petits yeux, collectionneur renfrogné ; mains et pieds peu lisibles ; cheveux lisses | lumière de contour, yeux + reflets, sourcils doux, baskets de couleur |
+| 2 | Sonnet : **non** (yeux corrigés, matières encore plates) | pas de reflet ni de dégradé | fini satiné + dégradé de hauteur — **vérifié par capture, pas revu par un critique** (plafond de 2 tours) |
+
+Restent ouverts : coiffures sans mèches (à refaire dans Blender, `tools/blender/kit.py`), mains peu lisibles.
+
