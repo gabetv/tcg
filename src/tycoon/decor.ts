@@ -2,6 +2,8 @@
 // dans le style « Poche douce » (bois veiné, marbre pastel, or, verre) du kit partagé.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { goodieById } from '../game/goodies';
+import { goodieModel } from './goodieModels';
 import { FLOORS, WALLS, type GridItem } from '../game/economy';
 import { canvasTex, glassBox, rbox, shopKit } from '../scene/shopKit';
 import { footprint } from './layout';
@@ -718,7 +720,7 @@ export interface CraftOut {
 }
 
 /** Un meuble habillé, centré sur son emprise (posé sur y = 0). */
-export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { cards?: number[]; product?: GridItem['product'] }, cardFace: (n: number) => THREE.Texture | null, out: CraftOut) {
+export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { cards?: number[]; product?: GridItem['product']; goods?: string[] }, cardFace: (n: number) => THREE.Texture | null, out: CraftOut) {
   const k = shopKit();
   const g = new THREE.Group();
   const cells = footprint(it);
@@ -862,6 +864,32 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
         c.position.set((i - 1) * 0.29, 1.47, -0.4);
         wall.add(c);
       }
+      break;
+    }
+    case 'trophy': {
+      // Vitrine aux trésors : socle en bois foncé à moulure dorée, cloche de verre, trois objets sur des gradins
+      add(rbox(0.72, 0.5, 0.72, 0.04), k.woodDeep, 0, 0.25, 0);
+      add(new THREE.BoxGeometry(0.74, 0.03, 0.74), k.gold, 0, 0.51, 0);
+      add(rbox(0.66, 0.04, 0.66, 0.02), k.woodLight, 0, 0.54, 0);
+      // Gradin du fond (l'objet du fond est un peu plus haut)
+      add(rbox(0.3, 0.08, 0.2, 0.02), k.woodLight, 0, 0.6, -0.16);
+      const glass = glassBox(0.66, 0.56, 0.66);
+      glass.position.y = 0.56;
+      body.add(glass);
+      add(rbox(0.7, 0.05, 0.7, 0.02), k.woodDeep, 0, 1.14, 0);
+      const spots: [number, number, number][] = [
+        [0, 0.64, -0.16],
+        [-0.17, 0.56, 0.12],
+        [0.17, 0.56, 0.12],
+      ];
+      (it.goods ?? []).forEach((id, i) => {
+        const d = id ? goodieById(id) : undefined;
+        if (!d || !spots[i]) return;
+        const m = goodieModel(d, cardFace);
+        m.position.set(...spots[i]);
+        m.scale.setScalar(1.3);
+        body.add(m);
+      });
       break;
     }
     case 'plante': {

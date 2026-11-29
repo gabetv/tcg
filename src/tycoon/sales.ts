@@ -6,6 +6,7 @@
 // (`incomePerSecond`) — tout l'équilibrage V2 reste valable. Les tables de prix ont été mesurées sur
 // la simulation des clients (V3) ; un prix libre est interpolé entre ces mesures.
 import { adBoostOver } from './ads';
+import { goodieFamilyCrowd } from '../game/goodies';
 import { incomePerSecond, registerCapSeconds, regenTickets, type EconomyState, type GridItem, type ProductId } from '../game/economy';
 import { attraction, layoutOf } from './layout';
 import { noteSale, staffOf } from './staff';
@@ -134,7 +135,7 @@ export const advisedPrice = (s: EconomyState, owned: number, it: GridItem) => ba
 export const unitCost = (s: EconomyState, owned: number, it: GridItem) => basePrice(s, owned) * SALES.costShare * productOf(it).price * (1 - 0.05 * s.upgrades.supplier);
 
 /** Affluence totale : réputation × attrait du plan (rayons, plantes). */
-export const crowd = (s: EconomyState) => popularity(salesOf(s).rep) * (s.grid ? attraction(s.grid) : 1);
+export const crowd = (s: EconomyState) => popularity(salesOf(s).rep) * (s.grid ? attraction(s.grid) : 1) * goodieFamilyCrowd(s);
 
 /** Ventes par seconde d'un rayon (hors ligne : les clients se répartissent entre les rayons). */
 export function rayonRate(s: EconomyState, it: GridItem) {

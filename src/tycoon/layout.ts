@@ -5,6 +5,7 @@ import type { Collection } from '../game/collection';
 import { FURNITURE, type EconomyState, type GridItem, type GridKind, type GridLayout } from '../game/economy';
 import { Grid, type Cell } from './grid';
 import { RANKS } from './rank';
+import { GOODIE, goodieById } from '../game/goodies';
 import type { Fixture, ShopMap } from './sim';
 
 const row = (x0: number, x1: number, z: number) => Array.from({ length: x1 - x0 + 1 }, (_, i) => ({ x: x0 + i, z }));
@@ -62,6 +63,7 @@ export const GRID_DEFS: Record<GridKind, GridDef> = {
   plante: { label: 'Plante', icon: '🪴', short: '+3 % de clients', desc: 'jolie, et +3 % de clients (5 au plus)', len: 1, slots: 0 },
   stand: { label: FURNITURE.stand.label, icon: '🏆', short: `${FURNITURE.stand.slots} carte · revenu ×${FURNITURE.stand.mult}`, desc: `${FURNITURE.stand.slots} carte mise en valeur (revenu ×${FURNITURE.stand.mult})`, len: 1, slots: FURNITURE.stand.slots },
   cabinet: { label: 'Vitrine', icon: '🗃️', short: `${FURNITURE.cabinet.slots} cartes · ×${String(FURNITURE.cabinet.mult).replace('.', ',')}`, desc: `${FURNITURE.cabinet.slots} cartes sous verre (revenu ×${FURNITURE.cabinet.mult})`, len: 2, slots: FURNITURE.cabinet.slots },
+  trophy: { label: 'Vitrine aux trésors', icon: '💎', short: '3 objets · +clients', desc: '3 objets de collection sous verre : chacun fait venir des clients (plus il est rare, plus il attire)', len: 1, slots: 0 },
   shelf: { label: 'Étagère', icon: '🖼️', short: `${FURNITURE.shelf.slots} cartes au mur`, desc: `${FURNITURE.shelf.slots} cartes au mur, contre un mur du fond`, len: 1, wall: true, slots: FURNITURE.shelf.slots },
 };
 
@@ -76,6 +78,7 @@ export function itemCost(g: GridLayout, kind: GridKind) {
     return n < 4 ? 0 : Math.round(20000 * 1.5 ** (n - 4));
   }
   if (kind === 'plante') return count(g, 'plante') >= PLANTS_MAX ? Infinity : 8000;
+  if (kind === 'trophy') return Math.round(25000 * 1.6 ** count(g, 'trophy'));
   return FURNITURE[kind].cost;
 }
 
@@ -171,7 +174,7 @@ export function placeItem(s: EconomyState, kind: GridKind, x: number, z: number,
   const r = canPlace(g, { kind, x, z, rot });
   if (!r.ok) return r;
   s.coins -= cost;
-  const item: GridItem = { id: `g${g.next++}`, kind, x, z, rot, cards: Array(GRID_DEFS[kind].slots).fill(0), paid: cost };
+  const item: GridItem = { id: `g${g.next++}`, kind, x, z, rot, cards: Array(GRID_DEFS[kind].slots).fill(0), paid: cost, ...(kind === 'trophy' ? { goods: ['', '', ''] } : {}) };
   g.items.push(item);
   return { ok: true, item };
 }
@@ -305,7 +308,9 @@ export const isShownOnGrid = (s: EconomyState, num: number) => layoutOf(s).items
 export function attraction(g: GridLayout) {
   const r = count(g, 'rayon');
   const rayons = r >= 4 ? 1 + 0.08 * (r - 4) : 1 - 0.12 * (4 - r);
-  return rayons + 0.03 * Math.min(PLANTS_MAX, count(g, 'plante')) + EXPAND_CROWD * sizeLevel(g);
+  // Objets de collection exposés dans les vitrines aux trésors
+  const shown = g.items.flatMap((it) => it.goods ?? []).reduce((a, id) => a + (goodieById(id) ? GOODIE.showCrowd[goodieById(id)!.rarity] : 0), 0);
+  return rayons + 0.03 * Math.min(PLANTS_MAX, count(g, 'plante')) + EXPAND_CROWD * sizeLevel(g) + shown;
 }
 
 /** Recharge un plan sauvegardé : on repose les meubles un par un, ceux qui ne tiennent plus sont rendus (remboursés). */

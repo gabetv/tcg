@@ -15,6 +15,7 @@ import { Collection, pageOf, slotOf, type AddResult } from './collection';
 import { boosterPrice, boxPrice, buyBooster, buyBox, takePack, type EconomyState } from './economy';
 import { fmt } from '../hub/dom';
 import { drawPack } from './packs';
+import { RARITY_NAMES, packGoodie } from './goodies';
 import type { Rng } from './rng';
 import { writeSave, type SaveData } from './storage';
 
@@ -64,6 +65,8 @@ export class Game {
   private cards: CardMesh[] = [];
   private drawn: CardDef[] = [];
   private results: AddResult[] = [];
+  /** Objet de collection trouvé dans ce booster (ou null) */
+  private goodie: ReturnType<typeof packGoodie> = null;
   private revealIdx = 0;
   private busy = false;
   private drag: { x0: number; x: number; dragging: boolean } | null = null;
@@ -326,7 +329,12 @@ export class Game {
   /** Récap : booster suivant (bouton principal), ou ranger dans le classeur ; en auto on enchaîne. */
   private summaryUi() {
     const fresh = this.results.filter((r) => r.isNew).length;
-    const said = fresh ? `${fresh} nouvelle${fresh > 1 ? 's' : ''} carte${fresh > 1 ? 's' : ''} !` : 'Que des doublons cette fois';
+    const g = this.goodie;
+    const said = (fresh ? `${fresh} nouvelle${fresh > 1 ? 's' : ''} carte${fresh > 1 ? 's' : ''} !` : 'Que des doublons cette fois') + (g ? ` · 🎁 Bonus : ${g.def.name} (${RARITY_NAMES[g.def.rarity]})${g.isNew ? ' — nouveau !' : ''}` : '');
+    if (g) {
+      sfx(g.def.rarity >= 2 ? 'legend' : 'epic', 0.6);
+      buzz([30, 30, 90]);
+    }
     if (this.auto) {
       ui.hint(`${said} · ${this.packsLeft ? 'suivant…' : 'c’était le dernier'}`);
       ui.actions([{ label: '⏸ Stop auto', primary: true, onClick: () => this.setAuto(false) }]);
@@ -586,6 +594,8 @@ export class Game {
       Array.from({ length: this.binder.pages }, (_, p) => p).filter((p) => this.binder.pageOwned(p) === this.binder.pageSize(p)),
     );
     this.results = this.collection.add(this.drawn.map((d) => d.num));
+    // Parfois un objet de collection en prime (plus souvent dans un premium)
+    this.goodie = packGoodie(this.economy, this.rng, this.premium);
     this.persist();
     const s = SUMMARY_SCALE;
     const cw = CARD_W * s;

@@ -677,3 +677,60 @@ button.order-drop {
   font-size: 22px;
   line-height: 1.2;
 }
+
+/* Objets de collection */
+.goodie-fam {
+  margin: 10px 0 4px;
+}
+.goodie-fam-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.goodie-done {
+  color: #2f8a5a;
+  font-weight: 700;
+}
+.goodie-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.goodie-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 3px;
+  border-radius: 12px;
+  background: #fff;
+  border: 2px solid #eadff3;
+  font-size: 11px;
+  text-align: center;
+  line-height: 1.15;
+}
+.goodie-tile.r1 {
+  border-color: #8fc1ef;
+}
+.goodie-tile.r2 {
+  border-color: #b9a8ff;
+  background: #f7f2ff;
+}
+.goodie-tile.r3 {
+  border-color: #f6c24a;
+  background: #fff8e0;
+}
+.goodie-tile.missing {
+  opacity: 0.45;
+  border-style: dashed;
+}
+.goodie-ico {
+  font-size: 20px;
+}
+.goodie-name {
+  font-weight: 700;
+}
+.goodie-r {
+  color: var(--muted, #8a7f95);
+}

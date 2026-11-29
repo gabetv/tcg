@@ -81,6 +81,8 @@ export interface EconomyState {
   orders?: { list: { id: number; num: number; reward: number; until: number; who: string }[]; next: number; seq: number };
   /** Cadeau du jour : dernier jour ouvert (heure locale) et jour de la série (1 à 7) */
   daily?: { last: string; streak: number };
+  /** Objets de collection possédés (id → nombre) */
+  goodies?: Record<string, number>;
   /** Campagne de pub en cours */
   ad?: { id: string; mult: number; until: number };
   /** Missions du jour (V4) */
@@ -102,7 +104,7 @@ export interface DayStats {
 }
 
 /** Meubles de la grille : rayon d'articles, plante, et les meubles à cartes de la boutique classique. */
-export type GridKind = 'rayon' | 'plante' | FurnitureKind;
+export type GridKind = 'rayon' | 'plante' | 'trophy' | FurnitureKind;
 
 export interface GridItem {
   id: string;
@@ -119,6 +121,8 @@ export interface GridItem {
   product?: ProductId;
   price?: number;
   stock?: number;
+  /** Vitrine aux trésors : objets de collection exposés (id, '' = vide) */
+  goods?: string[];
 }
 
 /** Objectifs des missions du jour. */
@@ -325,6 +329,10 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
   }
   // Le guide ne s'affiche qu'aux nouveaux joueurs (les anciennes sauvegardes n'ont pas ce champ)
   if (typeof d.tuto === 'number') s.tuto = Math.max(0, Math.floor(d.tuto));
+  if (d.goodies && typeof d.goodies === 'object') {
+    s.goodies = {};
+    for (const [k, v] of Object.entries(d.goodies)) if (typeof k === 'string' && k.length <= 40 && Number.isFinite(v as number) && (v as number) > 0) s.goodies[k] = Math.floor(v as number);
+  }
   const od = d.orders;
   if (od && typeof od === 'object' && Array.isArray(od.list)) {
     s.orders = {
@@ -367,7 +375,7 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
   // Plan de la boutique de gestion : forme seulement ici (la géométrie est revérifiée par tycoon/layout)
   const g = d.grid;
   if (g && typeof g === 'object' && Array.isArray(g.items)) {
-    const kinds = ['rayon', 'plante', 'shelf', 'stand', 'cabinet'];
+    const kinds = ['rayon', 'plante', 'shelf', 'stand', 'cabinet', 'trophy'];
     const used = new Set<number>();
     s.grid = {
       w: Math.min(16, Math.max(8, Math.floor(num(g.w, 8)))),
@@ -397,6 +405,7 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
             if (ok) used.add(n);
             return ok ? n : 0;
           }),
+          ...(it.kind === 'trophy' ? { goods: (Array.isArray(it.goods) ? it.goods : []).slice(0, 3).map((x: unknown) => (typeof x === 'string' ? x.slice(0, 40) : '')) } : {}),
         })),
     };
   }

@@ -458,3 +458,10 @@ Suite : mains plus grosses (rayon 0,056) ; anneau de lumière satiné sur les ch
 - **📣 Publicité** (`src/tycoon/ads.ts`) : affiches ×1,3 clients 20 min, radio ×1,6 30 min (rang 1), télé ×2 45 min (rang 3) ; prix en minutes de revenu (au moins 2 000 / 8 000 / 30 000) ; une à la fois ; compte aussi pendant l'absence, au prorata
 - Tout est dans la sauvegarde (relu prudemment) ; 110 tests (7 nouveaux)
 
+### Objets de collection (`src/game/goodies.ts`, modèles `src/tycoon/goodieModels.ts`)
+- **17 objets en 3 familles**, de Commun à Légendaire : 🐉 figurines des créatures (Mochilapin, Poussibraise, Baleinuage, Brasaurus, Léviathou, Mochilapin couronné en or), 📦 boîtes de boosters scellées (Braise, Marée, Feuille, Arc-en-ciel holo, Première édition), 🎀 goodies (pin's, porte-clés, mug, dé à 20 faces doré, tapis de jeu roulé, carte géante encadrée)
+- **Où les trouver** : en ouvrant un booster (6 %, 18 % dans un premium ; « 🎁 Bonus : … » dans le récap) ; 🎰 capsule mystère (6 min de revenu, au moins 1 500)
+- **💎 Vitrine aux trésors** (🛠️ Aménager, 25 000 × 1,6ⁿ) : socle bois et or, cloche de verre, 3 objets en 3D ; chaque objet exposé fait venir +2 / 3,5 / 6 / 10 % de clients selon sa rareté ; on touche la vitrine pour choisir
+- **🏆 Mes objets** (☰) : familles avec les objets manquants en « ??? », revente des doubles (on garde un exemplaire et ceux exposés), **famille complète : +5 % de clients pour toujours** (aussi pendant l'absence)
+- 114 tests (4 nouveaux : tirage par rareté, chance en booster, capsule/doubles/famille, vitrine + sauvegarde)
+

@@ -64,6 +64,7 @@ import {
   takeStock,
   unitPrice,
 } from './sales';
+import { FAMILIES, FAMILY_IDS, GOODIE, GOODIES, RARITY_NAMES, buyCapsule, capsuleCost, familyComplete, goodieById, goodiesOf, ownedGoodies, sellGoodieDupes, shownCount } from '../game/goodies';
 import { ADS, AD_IDS, activeAd, adBlock, adCost, adMult, startAd, type AdId } from './ads';
 import { DAILY, claimDaily, dailyDay, dailyReady, giftOf } from './daily';
 import { ORDERS, canDeliver, deliverOrder, deliverable, dropOrder, orderBook, orderCard, refreshOrders } from './orders';
@@ -104,7 +105,7 @@ const FACES = [
 const faceOf = (m: number) => FACES.find((f) => priceLevel(m) < f.at)!;
 
 /** Ordre du catalogue d'aménagement. */
-const CATALOG_KINDS: GridKind[] = ['rayon', 'cabinet', 'stand', 'shelf', 'plante'];
+const CATALOG_KINDS: GridKind[] = ['rayon', 'cabinet', 'stand', 'shelf', 'plante', 'trophy'];
 
 /** Ce qu'on est en train de poser : un meuble neuf (kind) ou un meuble déplacé (id). */
 interface Placing {
@@ -210,7 +211,7 @@ export class TycoonPanel {
           f();
         },
       });
-    this.menu.prepend(own('🎁 Cadeau du jour', () => this.openDaily()), own('📋 Commandes spéciales', () => this.openOrders()), own('📣 Publicité', () => this.openAds()), own('📐 Agrandir la boutique', () => this.openExpand()), own('👥 Personnel', () => this.openStaff()), own('📊 Bilan du jour', () => this.openStats()));
+    this.menu.prepend(own('🏆 Mes objets de collection', () => this.openGoodies()), own('🎁 Cadeau du jour', () => this.openDaily()), own('📋 Commandes spéciales', () => this.openOrders()), own('📣 Publicité', () => this.openAds()), own('📐 Agrandir la boutique', () => this.openExpand()), own('👥 Personnel', () => this.openStaff()), own('📊 Bilan du jour', () => this.openStats()));
     // Couper ou remettre les bruitages (le menu reste ouvert pour voir le changement)
     const soundBtn = el('button', { class: 'wide' });
     const soundLabel = () => (soundBtn.textContent = soundOn() ? '🔊 Son : activé' : '🔇 Son : coupé');
@@ -411,7 +412,10 @@ export class TycoonPanel {
       // Le sol : ton personnage y va
       this.scene?.sim.playerDo({ kind: 'walk', cell: hit.cell });
     }
-    else if (hit.itemId && hit.kind === 'showcase') this.openCards(hit.itemId);
+    else if (hit.itemId && hit.kind === 'showcase') {
+      if (this.grid.items.find((i) => i.id === hit.itemId)?.kind === 'trophy') this.openTrophy(hit.itemId);
+      else this.openCards(hit.itemId);
+    }
   }
 
   private tapEditing(hit: TapHit) {
@@ -728,6 +732,139 @@ export class TycoonPanel {
     this.renderEdit();
   }
 
+  // ---------- Objets de collection ----------
+  /** Toutes les familles, ce qu'on a (et ce qui manque), la capsule mystère, la revente des doubles. */
+  private openGoodies() {
+    this.menu.hidden = true;
+    const own = goodiesOf(this.eco);
+    const ips = incomePerSecond(this.eco, this.owned);
+    const cost = capsuleCost(ips);
+    const dupes = GOODIES.reduce((a, g) => a + Math.max(0, (own[g.id] ?? 0) - Math.max(1, shownCount(this.eco, g.id))) * GOODIE.dupeValue[g.rarity], 0);
+    const families = FAMILY_IDS.map((f) => {
+      const list = GOODIES.filter((g) => g.family === f);
+      const got = list.filter((g) => (own[g.id] ?? 0) > 0).length;
+      const done = familyComplete(this.eco, f);
+      return el(
+        'div',
+        { class: 'goodie-fam' },
+        el('div', { class: 'goodie-fam-h' }, el('strong', { text: `${FAMILIES[f].icon} ${FAMILIES[f].label}` }), el('span', { class: `small ${done ? 'goodie-done' : 'muted'}`, text: done ? '✓ complète · +5 % de clients' : `${got} / ${list.length}` })),
+        el(
+          'div',
+          { class: 'goodie-grid' },
+          ...list.map((g) => {
+            const n = own[g.id] ?? 0;
+            return el(
+              'div',
+              { class: `goodie-tile r${g.rarity}${n ? '' : ' missing'}`, title: g.name },
+              el('span', { class: 'goodie-ico', text: n ? FAMILIES[g.family].icon : '❔' }),
+              el('span', { class: 'goodie-name', text: n ? g.name.replace(/^(Figurine|Boîte scellée) /, '') : '???' }),
+              el('span', { class: 'goodie-r', text: `${RARITY_NAMES[g.rarity]}${n > 1 ? ` · ×${n}` : ''}` }),
+            );
+          }),
+        ),
+      );
+    });
+    this.showSheet([
+      el('h3', { text: `🏆 Mes objets · ${ownedGoodies(this.eco)} / ${GOODIES.length}` }),
+      el('p', { class: 'small muted', text: 'On en trouve parfois en ouvrant un booster (plus souvent dans les premium), ou dans la capsule mystère. Expose-les dans une 💎 vitrine aux trésors (🛠️ Aménager) : ils attirent des clients. Une famille complète : +5 % de clients pour toujours.' }),
+      el('div', { class: 'tb-row' },
+        el('button', {
+          class: 'primary',
+          text: `🎰 Capsule mystère · 🪙 ${fmt(cost)}`,
+          disabled: this.eco.coins < cost,
+          onClick: () => {
+            const r = buyCapsule(this.eco, this.rng, ips);
+            if (!r) return this.say('✋ Pas assez de pièces');
+            sfx(r.def.rarity >= 2 ? 'legend' : r.isNew ? 'epic' : 'reveal', 0, r.def.rarity);
+            buzz(r.def.rarity >= 2 ? [40, 40, 120] : 30);
+            if (r.def.rarity >= 2) ui.flash('#fff3c4', 0.4, 0.4);
+            this.importantUntil = performance.now() + 5000;
+            this.say(`🎰 ${r.isNew ? 'Nouveau ! ' : ''}${r.def.name} (${RARITY_NAMES[r.def.rarity]})${r.isNew ? '' : ` · tu en as ${r.count}`}`, 5000);
+            this.changed();
+            this.openGoodies();
+          },
+        }),
+        el('button', {
+          text: dupes ? `♻️ Revendre les doubles · +🪙 ${fmt(dupes)}` : '♻️ Aucun double',
+          disabled: !dupes,
+          onClick: () => {
+            const got = sellGoodieDupes(this.eco);
+            if (got) this.say(`♻️ Doubles revendus : +🪙 ${fmt(got)}`);
+            this.changed();
+            this.openGoodies();
+          },
+        }),
+      ),
+      ...families,
+    ]);
+  }
+
+  /** Une vitrine aux trésors : ses trois places, et les objets qu'on peut y mettre. */
+  private openTrophy(id: string, pickSlot: number | null = null) {
+    const it = this.grid.items.find((i) => i.id === id);
+    if (!it || it.kind !== 'trophy') return;
+    while ((it.goods ??= []).length < 3) it.goods.push('');
+    const own = goodiesOf(this.eco);
+    const redraw = () => {
+      this.scene?.setLayout(this.grid);
+      this.changed();
+    };
+    if (pickSlot === null) {
+      const rows = it.goods.map((gid, k) => {
+        const d = gid ? goodieById(gid) : undefined;
+        return el(
+          'div',
+          { class: 'row' },
+          d ? el('div', {}, el('strong', { text: d.name }), el('div', { class: 'small muted', text: `${RARITY_NAMES[d.rarity]} · +${Math.round(GOODIE.showCrowd[d.rarity] * 100)} % de clients` })) : el('span', { class: 'muted', text: `Place ${k + 1} : vide` }),
+          el('button', { class: d ? '' : 'primary', text: d ? 'Changer' : 'Exposer', onClick: () => this.openTrophy(id, k) }),
+          d
+            ? el('button', {
+                text: 'Retirer',
+                onClick: () => {
+                  it.goods![k] = '';
+                  redraw();
+                  this.openTrophy(id);
+                },
+              })
+            : null,
+        );
+      });
+      this.showSheet([
+        el('h3', { text: '💎 Vitrine aux trésors' }),
+        el('p', { class: 'small muted', text: 'Chaque objet exposé fait venir des clients (plus il est rare, plus il attire). Il reste à toi : on peut le changer quand on veut.' }),
+        ...rows,
+        ownedGoodies(this.eco) ? null : el('p', { class: 'small', text: '🎰 Tu n’as pas encore d’objet : ouvre des boosters ou essaie la capsule mystère (☰ › Mes objets).' }),
+      ]);
+      return;
+    }
+    // Choix d'un objet pour la place `pickSlot` : ceux qu'on possède et qui ne sont pas déjà tous exposés
+    const free = GOODIES.filter((g) => (own[g.id] ?? 0) > shownCount(this.eco, g.id) || it.goods![pickSlot] === g.id).sort((a, b) => b.rarity - a.rarity);
+    this.showSheet([
+      el('h3', { text: `💎 Place ${pickSlot + 1}` }),
+      ...(free.length
+        ? free.map((g) =>
+            el(
+              'div',
+              { class: 'row' },
+              el('div', {}, el('strong', { text: g.name }), el('div', { class: 'small muted', text: `${RARITY_NAMES[g.rarity]} · +${Math.round(GOODIE.showCrowd[g.rarity] * 100)} % de clients` })),
+              el('button', {
+                class: 'primary',
+                text: 'Exposer',
+                onClick: () => {
+                  it.goods![pickSlot] = g.id;
+                  sfx('sparkle');
+                  redraw();
+                  this.scene?.flashCells(footprint(it), it.id);
+                  this.openTrophy(id);
+                },
+              }),
+            ),
+          )
+        : [el('p', { class: 'muted', text: 'Aucun objet disponible : ils sont déjà tous exposés, ou tu n’en as pas encore.' })]),
+      el('button', { class: 'wide', text: '← Retour', onClick: () => this.openTrophy(id) }),
+    ]);
+  }
+
   // ---------- Commandes spéciales ----------
   private openOrders() {
     this.menu.hidden = true;
@@ -1037,6 +1174,7 @@ export class TycoonPanel {
           el('button', { text: '✥ Déplacer', onClick: () => this.startPlacing({ kind: it.kind, id: it.id, x: it.x, z: it.z, rot: it.rot }) }),
           def.len === 2 ? el('button', { text: '⟳ Tourner', onClick: () => this.rotate(it.id) }) : null,
           def.slots ? el('button', { text: '🃏 Cartes', onClick: () => this.openCards(it.id) }) : null,
+          it.kind === 'trophy' ? el('button', { text: '💎 Objets', onClick: () => this.openTrophy(it.id) }) : null,
           el('button', { text: `🗑️ Retirer${it.paid ? ` · +🪙 ${fmt(Math.round(it.paid / 2))}` : ''}`, onClick: () => this.remove(it.id) }),
           done,
         ),
