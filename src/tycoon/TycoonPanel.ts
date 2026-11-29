@@ -52,6 +52,8 @@ import {
   takeStock,
   unitPrice,
 } from './sales';
+import { MISSIONS, claimMission, claimable, missionsOf, noteMission, noteRep, rewardOf, type Mission } from './missions';
+import type { MissionKind } from '../game/economy';
 import { THOUGHTS, fmtCoins, type TapHit, type TycoonHooks, type TycoonScene } from './TycoonScene';
 import { SIM, type Thought } from './sim';
 import {
@@ -111,6 +113,8 @@ export class TycoonPanel {
   private rayonRefs: { fill: HTMLElement; txt: HTMLElement; btn: HTMLButtonElement } | null = null;
   /** Le prochain paiement a été encaissé à la main : petit pourboire */
   private tipNext = false;
+  /** Bouton des missions du jour (pastille = récompenses à récupérer) */
+  private readonly missionBtn = el('button', { class: 'tb-more tb-missions', text: '🎯', title: 'Missions du jour', onClick: () => this.openMissions() });
   private readonly menu = el('div', { class: 'tb-menu card' });
   /** Fiche du bas (cartes d'un meuble) */
   private readonly sheet = el('div', { class: 'tb-sheet card' });
@@ -122,6 +126,8 @@ export class TycoonPanel {
   private placing: Placing | null = null;
   private selected: string | null = null;
   private lastThought = 0;
+  /** Une annonce importante (mission accomplie) reste affichée jusqu'à cette heure */
+  private importantUntil = 0;
   private sayTimer = 0;
   private readonly rng = mulberry32(Date.now() >>> 0);
   /** Prochain collectionneur / prochaine affluence (ms, horloge de la page) */
@@ -193,6 +199,7 @@ export class TycoonPanel {
         'div',
         { class: 'tb-row' },
         el('span', { class: 'small muted tb-tip', text: '👆 Touche un rayon : produit, prix, carton' }),
+        this.missionBtn,
         el('button', { class: 'tb-more', text: '🛠️', title: 'Aménager la boutique', onClick: () => this.setEditing(true) }),
         el('button', { class: 'tb-more', text: '☰', title: 'Achats et améliorations', onClick: () => (this.menu.hidden = !this.menu.hidden) }),
       ),
@@ -240,7 +247,10 @@ export class TycoonPanel {
       this.offer = { id, o };
       this.say('🃏 Un collectionneur (couronne dorée) veut te parler : touche-le !', 7000);
     },
-    cleaned: () => this.say('🧹 Papier ramassé'),
+    cleaned: (byHand) => {
+      this.say('🧹 Papier ramassé');
+      if (byHand) this.mission('clean');
+    },
     price: (id) => priceLevel(rayonFor(this.eco, id)?.price ?? 1),
     buyMult: (id) => {
       const r = rayonFor(this.eco, id);
@@ -262,10 +272,14 @@ export class TycoonPanel {
         this.say(`🤝 Encaissé à la main · pourboire +🪙 ${fmtCoins(tip)}`, 2500);
       }
       noteSale(this.eco, Date.now(), v);
+      this.mission('sell');
+      const product = rayons(this.eco).find((x) => x.id === item)?.product;
+      if (product === 'coffret' || product === 'etuis') this.mission(product);
       this.onChange();
       return v;
     },
     visit: (sat) => {
+      if (sat >= 4.5) this.mission('happy');
       noteVisit(this.eco, sat);
       noteVisitor(this.eco, Date.now(), sat);
     },
@@ -284,7 +298,7 @@ export class TycoonPanel {
     // Les plaintes importantes s'affichent aussi en haut, avec ce qu'il faut faire (au plus une toutes les 6 s)
     if (kind !== 'rupture' && kind !== 'file' && kind !== 'sale') return;
     const now = performance.now();
-    if (now - this.lastThought < 6000) return;
+    if (now - this.lastThought < 6000 || now < this.importantUntil) return;
     this.lastThought = now;
     const st = staffOf(this.eco);
     const advice =
@@ -315,7 +329,10 @@ export class TycoonPanel {
     if (hit.kind === 'shelf' && hit.itemId) this.openRayon(hit.itemId);
     else if (hit.kind === 'counter') {
       // Quelqu'un paie : on encaisse à la main (plus vite, avec un pourboire) ; sinon, le comptoir
-      if (this.scene?.sim.serveNow()) this.tipNext = true;
+      if (this.scene?.sim.serveNow()) {
+        this.tipNext = true;
+        this.mission('serve');
+      }
       else this.shop.touch('counter');
     }
     else if (hit.itemId && hit.kind === 'showcase') this.openCards(hit.itemId);
@@ -342,10 +359,78 @@ export class TycoonPanel {
     const before = new Map(rayons(this.eco).map((r) => [r.id, r.stock ?? 0]));
     const n = fillAll(this.eco, this.owned);
     if (n < 1) return this.say('✋ Pas assez de pièces pour un carton');
-    for (const r of rayons(this.eco)) if ((r.stock ?? 0) > (before.get(r.id) ?? 0)) this.scene?.unbox(r.id, fillOf(this.eco, r));
+    let boxes = 0;
+    for (const r of rayons(this.eco)) {
+      if ((r.stock ?? 0) <= (before.get(r.id) ?? 0)) continue;
+      this.scene?.unbox(r.id, fillOf(this.eco, r));
+      boxes++;
+    }
+    this.mission('carton', boxes);
     gsap.fromTo(this.fill, { filter: 'brightness(1.6)' }, { filter: 'brightness(1)', duration: 0.6 });
     this.say(`📦 Cartons ouverts : ${fmt(n)} articles en rayon`);
     this.changed();
+  }
+
+  // ---------- Missions du jour ----------
+  /** Un booster ouvert (onglet Ouvrir). */
+  noteOpened() {
+    this.mission('open');
+  }
+
+  private mission(kind: MissionKind, n = 1) {
+    if (n > 0) this.announce(noteMission(this.eco, Date.now(), kind, n));
+  }
+
+  /** Mission accomplie : on le dit, la pastille 🎯 s'allume. */
+  private announce(done: Mission[]) {
+    for (const m of done) {
+      this.say(`🎯 Mission accomplie : ${MISSIONS[m.kind].text(m.goal)} → touche 🎯 pour ta récompense`, 6000);
+      this.importantUntil = performance.now() + 6000;
+      gsap.fromTo(this.missionBtn, { scale: 1.5, rotate: -15 }, { scale: 1, rotate: 0, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
+    }
+  }
+
+  private openMissions() {
+    const now = Date.now();
+    const list = missionsOf(this.eco, now);
+    const rows = list.map((m, i) => {
+      const def = MISSIONS[m.kind];
+      const r = rewardOf(this.eco, this.owned, m);
+      const done = m.progress >= m.goal;
+      const reward = r.packs ? `🎴 ${r.packs} booster${r.packs > 1 ? 's' : ''}` : `🪙 ${fmt(r.coins)}`;
+      return el(
+        'div',
+        { class: `tb-mission${m.claimed ? ' claimed' : done ? ' done' : ''}` },
+        el('span', { class: 'tb-mission-ico', text: def.icon }),
+        el(
+          'div',
+          { class: 'tb-mission-body' },
+          el('strong', { text: def.text(m.goal) }),
+          (() => {
+            const f = el('div', { class: 'bar-fill tb-fill' });
+            f.style.width = `${Math.round((100 * m.progress) / m.goal)}%`;
+            return el('div', { class: 'bar' }, f);
+          })(),
+          el('div', { class: 'small muted', text: `${m.kind === 'rep' ? `${(m.progress / 10).toFixed(1).replace('.', ',')} / ${(m.goal / 10).toFixed(1).replace('.', ',')} ★` : `${fmt(m.progress)} / ${fmt(m.goal)}`} · récompense ${reward}` }),
+        ),
+        m.claimed
+          ? el('span', { class: 'tb-mission-ok', text: '✓' })
+          : el('button', {
+              class: done ? 'primary' : '',
+              text: done ? 'Récupérer' : '…',
+              disabled: !done,
+              onClick: () => {
+                const got = claimMission(this.eco, this.owned, Date.now(), i);
+                if (!got) return;
+                this.say(got.packs ? `🎴 +${got.packs} booster à ouvrir !` : `🪙 +${fmt(got.coins)} !`);
+                ui.flash('#fff3c4', 0.35, 0.4);
+                this.changed();
+                this.openMissions();
+              },
+            }),
+      );
+    });
+    this.showSheet([el('h3', { text: '🎯 Missions du jour' }), el('p', { class: 'small muted', text: 'Trois nouvelles chaque jour. Les ventes faites pendant ton absence ne comptent pas : il faut jouer !' }), ...rows]);
   }
 
   // ---------- Fiche d'un rayon : produit, prix, carton ----------
@@ -444,6 +529,7 @@ export class TycoonPanel {
     const n = fillRayon(this.eco, this.owned, it);
     if (n < 1) return this.say('✋ Pas assez de pièces pour ce carton');
     this.scene?.unbox(id, fillOf(this.eco, it));
+    this.mission('carton');
     this.say(`📦 Carton ouvert : ${fmt(n)} ${productOf(it).label.toLowerCase()} en rayon`);
     this.changed();
   }
@@ -849,6 +935,10 @@ export class TycoonPanel {
       this.rushShown = false;
       ui.hint('');
     }
+    this.announce(noteRep(this.eco, Date.now()));
+    const ready = claimable(this.eco, Date.now());
+    this.missionBtn.dataset.badge = ready ? String(ready) : '';
+    this.missionBtn.classList.toggle('ready', ready > 0);
     const ss = salesOf(this.eco);
     const r = Math.round(ss.rep);
     this.stars.textContent = '★'.repeat(r) + '☆'.repeat(5 - r);

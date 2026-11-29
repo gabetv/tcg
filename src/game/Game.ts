@@ -24,6 +24,8 @@ export interface GameHooks {
   onChange: () => void;
   /** Plus de boosters : aller à la boutique. */
   goShop: () => void;
+  /** Un booster vient d'être ouvert (missions du jour). */
+  opened?: () => void;
 }
 
 const wait = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
@@ -417,6 +419,7 @@ export class Game {
 
   private async open() {
     if (!takePack(this.economy, this.premium)) return this.toEmpty();
+    this.hooks.opened?.();
     this.persist();
     this.hooks.onChange();
     this.busy = true;

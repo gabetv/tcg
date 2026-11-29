@@ -409,6 +409,69 @@ button.tb-carton {
   padding: 12px;
 }
 
+/* ---------- Missions du jour ---------- */
+button.tb-missions {
+  position: relative;
+}
+button.tb-missions[data-badge]:not([data-badge=''])::after {
+  content: attr(data-badge);
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  font: 700 11px/18px Fredoka, sans-serif;
+  color: #fff;
+  background: linear-gradient(180deg, #ff8f6b, #f2605a);
+  border: 2px solid #fff;
+}
+button.tb-missions.ready {
+  background: linear-gradient(180deg, #fff6d8, #ffe08a);
+  box-shadow: 0 3px 0 var(--gold-dark), 0 0 0 3px rgba(246, 194, 74, 0.35);
+}
+.tb-mission {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.tb-mission-ico {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: #f4ebf6;
+  font-size: 20px;
+  flex: none;
+}
+.tb-mission-body {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+.tb-mission-body strong {
+  font-weight: 600;
+  font-size: 14px;
+}
+.tb-mission-body .bar {
+  margin: 5px 0 3px;
+}
+.tb-mission.done .tb-mission-ico {
+  background: linear-gradient(180deg, #fff6d8, #ffe08a);
+}
+.tb-mission.claimed {
+  opacity: 0.55;
+}
+.tb-mission-ok {
+  font-size: 20px;
+  color: var(--mint);
+  width: 40px;
+  text-align: center;
+}
+
 /* ---------- Client suivi (vue rapprochée) ---------- */
 .tc-follow {
   position: fixed;

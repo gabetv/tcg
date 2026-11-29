@@ -73,6 +73,8 @@ export interface EconomyState {
   staff?: { cashier: number; stocker: number; cleaner: number };
   /** V3 phase 4 — bilan du jour et de la veille */
   stats?: { today: DayStats; yesterday: DayStats | null };
+  /** Missions du jour (V4) */
+  missions?: { day: string; list: { kind: MissionKind; goal: number; progress: number; claimed: boolean }[] };
 }
 
 export interface DayStats {
@@ -108,6 +110,9 @@ export interface GridItem {
   price?: number;
   stock?: number;
 }
+
+/** Objectifs des missions du jour. */
+export type MissionKind = 'sell' | 'serve' | 'carton' | 'clean' | 'happy' | 'open' | 'coffret' | 'etuis' | 'rep';
 
 /** Ce qu'un rayon peut vendre. */
 export type ProductId = 'booster' | 'coffret' | 'etuis';
@@ -313,6 +318,17 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
     for (const [k, v] of Object.entries(o.complaints ?? {})) complaints[k] = Math.floor(num(v, 0));
     return { day: o.day, visitors: num(o.visitors, 0), buyers: num(o.buyers, 0), revenue: num(o.revenue, 0), satSum: num(o.satSum, 0), complaints, away: num(o.away, 0) };
   };
+  const mi = d.missions;
+  if (mi && typeof mi === 'object' && typeof mi.day === 'string' && Array.isArray(mi.list)) {
+    const kinds = ['sell', 'serve', 'carton', 'clean', 'happy', 'open', 'coffret', 'etuis', 'rep'];
+    s.missions = {
+      day: mi.day,
+      list: mi.list
+        .filter((m) => m && typeof m === 'object' && kinds.includes(String(m.kind)))
+        .slice(0, 3)
+        .map((m) => ({ kind: m.kind as MissionKind, goal: Math.max(1, Math.floor(num(m.goal, 1))), progress: Math.max(0, Math.floor(num(m.progress, 0))), claimed: m.claimed === true })),
+    };
+  }
   const today = day(d.stats?.today);
   if (today) s.stats = { today, yesterday: day(d.stats?.yesterday) };
   // Plan de la boutique de gestion : forme seulement ici (la géométrie est revérifiée par tycoon/layout)

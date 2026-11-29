@@ -35,6 +35,7 @@ async function start() {
   const game = new Game(stage, images, mulberry32(seedParam || Date.now() >>> 0), loadSave(SET_SIZE), {
     onChange: () => app?.hud(),
     goShop: () => app?.setTab('shop'),
+    opened: () => app?.boosterOpened(),
   });
   const hitParam = new URLSearchParams(location.search).get('hit');
   if (hitParam !== null) game.forceHit = Number(hitParam);

@@ -320,6 +320,12 @@ Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 ut
 - Calibrage gardé : au prix conseillé, des rayons de boosters rapportent net l'ancienne caisse (test) ; 4 rayons pleins = ~4 h de ventes ; anciennes sauvegardes : réserve et prix globaux répartis dans les rayons (test)
 - 89 tests, types et build OK ; vérifié au format téléphone : fiche rayon, changement de produit, carton, VIDE, achat dans Ouvrir, encaissement au comptoir
 
+### Missions du jour ✅ (sans critique)
+- `src/tycoon/missions.ts` : 3 missions par jour (« Vendre N articles » toujours, plus 2 tirées selon la date) : encaisser à la main, ouvrir des cartons, ramasser des papiers, clients ravis, ouvrir des boosters, vendre des coffrets / protège-cartes (seulement si un rayon en vend), atteindre une réputation
+- Récompense à récupérer : 12 à 20 min de revenu (au moins le prix d'un booster) ou un booster ; seules les actions en jeu comptent (pas l'absence)
+- Bouton 🎯 dans la barre, pastille dorée + nombre quand une récompense attend, annonce prioritaire « Mission accomplie »
+- 5 tests (tirage stable par jour, pas de mission impossible, accomplie/récupérée une fois, palier de réputation, sauvegarde) ; 94 tests en tout
+
 ## Suite
 - **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués
 - Performances sur un vrai téléphone (nombre de meubles et de clients au maximum)

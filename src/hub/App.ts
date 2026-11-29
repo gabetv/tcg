@@ -115,6 +115,11 @@ export class App {
   }
 
   /** Compteurs du haut : pièces, boosters, collection. */
+  /** Un booster ouvert compte pour les missions de la boutique. */
+  boosterOpened() {
+    this.tpanel?.noteOpened();
+  }
+
   hud() {
     const e = this.game.economy;
     document.getElementById('coins')!.innerHTML = `<i class="ico">🪙</i>${fmt(e.coins)}`;
