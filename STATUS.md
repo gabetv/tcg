@@ -367,3 +367,8 @@ Agents Haiku utilisés : 10 / 10
 - Placement automatique (`dressWalls`) sur les cases de mur sans meuble adossé, refait à chaque changement de plan.
 - Sol : carreaux nuancés un à un, mouchetés, reflet en diagonale ; parquet à lames de teintes différentes, veinures et nœuds ; textures à 96 px par case.
 - Vérifié dans le navigateur (vue mobile, zoom large et rapproché, thèmes Damier et Nuit + Chêne). Pas mesuré sur un vrai téléphone ; aucun critique neuf (plafond atteint).
+
+## Déchets lisibles
+- `src/tycoon/litter.ts` : trois déchets reconnaissables (sachet de booster déchiré + papier froissé, deux boules de papier, gobelet couché avec flaque de café) sur une tache au sol, 1,6× la taille réelle pour se voir en vue d'ensemble.
+- Bulle 🧹 orange qui flotte au-dessus de chaque déchet (toujours visible, plus petite en vue rapprochée) ; toucher la bulle ou la case envoie ton personnage ramasser.
+- Les deux premiers papiers de la session affichent une explication : quoi faire et pourquoi (sol sale = clients moins contents).

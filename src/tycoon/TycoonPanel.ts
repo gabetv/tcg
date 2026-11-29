@@ -127,6 +127,8 @@ export class TycoonPanel {
   private lastThought = 0;
   /** Une annonce importante (mission accomplie) reste affichée jusqu'à cette heure */
   private importantUntil = 0;
+  /** Explications données sur les papiers par terre (deux fois au plus) */
+  private litterHints = 0;
   private sayTimer = 0;
   private readonly rng = mulberry32(Date.now() >>> 0);
   /** Prochain collectionneur / prochaine affluence (ms, horloge de la page) */
@@ -248,6 +250,12 @@ export class TycoonPanel {
     },
     taskDone: (task, ok) => this.taskDone(task, ok),
     productColor: (id) => ({ booster: 0xf29bb4, coffret: 0x8a63c9, etuis: 0x7fc4ff })[rayons(this.eco).find((r) => r.id === id)?.product ?? 'booster'],
+    littered: () => {
+      // Les premières fois, on explique ce que c'est et quoi faire
+      if (this.litterHints >= 2 || performance.now() < this.importantUntil) return;
+      this.litterHints++;
+      this.say('🧹 Un client a jeté un papier par terre ! Touche la bulle 🧹 : ton personnage le ramasse. Un sol sale rend les clients moins contents.', 7000);
+    },
     cleaned: (byHand) => {
       this.say('🧹 Papier ramassé');
       if (byHand) this.mission('clean');

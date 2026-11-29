@@ -8,6 +8,7 @@ import type { Cell } from './grid';
 import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid } from './layout';
 import { craftItem, floorTexture as decorFloor, makeCounter, makeSign, wallpaper } from './decor';
 import { crown, dioramaBase, freeRuns, makePoster, makeSconce, makeWindow, sunPatch } from './dressing';
+import { makeLitter } from './litter';
 import { shopKit } from '../scene/shopKit';
 import { kitGeo, kitPart, paint } from '../scene/models';
 import { ShopSim, type FixtureKind, type SimHooks, type Task, type Thought } from './sim';
@@ -43,6 +44,8 @@ export interface TycoonHooks extends SimHooks {
   vipArrived?(id: number): void;
   /** Un papier vient d'être ramassé (à la main ou par l'agent d'entretien) */
   cleaned?(byHand: boolean): void;
+  /** Un client vient de jeter un papier par terre */
+  littered?(): void;
   /** Couleur de l'article d'un rayon (pour le voir en main) */
   productColor?(itemId: string): number;
   /** Le personnage du joueur a fini une tâche (ok = elle a servi à quelque chose) */
@@ -280,7 +283,6 @@ export class TycoonScene extends THREE.Group {
   private playerCarton: THREE.Object3D | null = null;
   private playerTag: THREE.Sprite | null = null;
   private playerTagText = '';
-  private readonly litterGeo = new THREE.IcosahedronGeometry(0.27, 0);
   private readonly hatGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.06, 16);
   private readonly brimGeo = new THREE.BoxGeometry(0.2, 0.025, 0.14);
   private readonly crownGeo = new THREE.CylinderGeometry(0.15, 0.12, 0.16, 5, 1, true);
@@ -1310,7 +1312,13 @@ export class TycoonScene extends THREE.Group {
       const id = vips.find(([, b]) => isIn(vipHit.object, b.root))?.[0];
       if (id !== undefined) return this.hooks.tap({ cell, itemId: null, kind: null, customerId: id });
     }
-    if (cell && this.litterMeshes.has(`${cell.x},${cell.z}`) && !this.overlay.visible) return this.hooks.tap({ cell, itemId: null, kind: null, litter: cell });
+    if (!this.overlay.visible) {
+      // Toucher la bulle 🧹 au-dessus d'un papier, ou sa case
+      const bubbles = [...this.litterMeshes.values()].map((g) => g.userData.icon as THREE.Object3D);
+      const b = this.ray.intersectObjects(bubbles, false)[0];
+      if (b) return this.hooks.tap({ cell, itemId: null, kind: null, litter: b.object.userData.cell as Cell });
+      if (cell && this.litterMeshes.has(`${cell.x},${cell.z}`)) return this.hooks.tap({ cell, itemId: null, kind: null, litter: cell });
+    }
     if (!this.overlay.visible) {
       const people = [...this.bodies.entries()].filter(([, b]) => b.root.userData.kind !== 'vip');
       const who = this.ray.intersectObjects(people.map(([, b]) => b.root), true)[0];
@@ -1374,7 +1382,10 @@ export class TycoonScene extends THREE.Group {
         this.popTill(till.x + 0.5, till.z + 0.45);
       }
       else if (e.t === 'thought') this.think(e.id, e.kind);
-      else if (e.t === 'litter') this.addLitter(e.x, e.z);
+      else if (e.t === 'litter') {
+        this.addLitter(e.x, e.z);
+        this.hooks.littered?.();
+      }
       else if (e.t === 'cleaned') this.removeLitter(e.x, e.z);
       else if (e.t === 'vip') this.hooks.vipArrived?.(e.id);
       else if (e.t === 'done') this.hooks.taskDone?.(e.task, e.ok);
@@ -1392,6 +1403,16 @@ export class TycoonScene extends THREE.Group {
     this.updateBubbles(dt);
     this.updateStock();
     for (const sp of this.spinners) sp.rotation.y += dt * 0.9;
+    // Bulles 🧹 au-dessus des papiers : elles flottent et battent doucement
+    const tl = performance.now() / 1000;
+    const near = this.closeness(); // plus petites en vue rapprochée
+    for (const g of this.litterMeshes.values()) {
+      const icon = g.userData.icon as THREE.Sprite;
+      const ph = tl * 2.4 + (g.userData.phase as number);
+      icon.position.y = 0.95 + Math.sin(ph) * 0.07;
+      const s = 0.66 * (1 - 0.45 * near) * (1 + Math.max(0, Math.sin(ph * 0.5)) * 0.12);
+      icon.scale.set(s, s * 1.15, 1);
+    }
     // Feuillages qui ondulent, chacun à son rythme
     const now = performance.now() / 1000;
     this.swayers.forEach((o, i) => {
@@ -1526,12 +1547,12 @@ export class TycoonScene extends THREE.Group {
   private addLitter(x: number, z: number) {
     const k = `${x},${z}`;
     if (this.litterMeshes.has(k)) return;
-    // Papier froissé ou emballage de couleur : bien visible sur le sol clair
-    const m = new THREE.Mesh(this.litterGeo, this.mat([0xf6f2e8, 0xff8fa8, 0x7fc4ff, 0xffd166][(x * 3 + z) % 4]));
-    m.position.set(x + 0.5 + ((x * 7) % 3) * 0.1 - 0.1, 0.1, z + 0.5 + ((z * 5) % 3) * 0.1 - 0.1);
-    m.rotation.set(x, z, x + z);
-    m.scale.set(1, 0.5, 1);
-    gsap.from(m.scale, { x: 0.001, y: 0.001, z: 0.001, duration: 0.3, ease: 'back.out(2)' });
+    // Sachet de booster déchiré, papier froissé ou gobelet renversé, sur une tache ; bulle 🧹 au-dessus
+    const m = makeLitter(x * 7 + z * 13);
+    m.position.set(x + 0.5, 0, z + 0.5);
+    m.userData.icon.userData.cell = { x, z };
+    m.userData.phase = x * 1.3 + z * 0.7;
+    gsap.from(m.scale, { x: 0.001, y: 0.001, z: 0.001, duration: 0.35, ease: 'back.out(2)' });
     this.world.add(m);
     this.litterMeshes.set(k, m);
   }
