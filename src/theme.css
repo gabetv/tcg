@@ -617,3 +617,63 @@ button.tb-grow-btn {
   opacity: 0.55;
   filter: grayscale(0.5);
 }
+
+/* Commandes spéciales, cadeau du jour, pub */
+.tb-tip.tb-tip-on {
+  color: var(--plum);
+  font-weight: 700;
+}
+.order-row {
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.order-row.ready {
+  background: #eaf8f1;
+  border-radius: 12px;
+}
+.order-btns {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+button.order-drop {
+  min-width: 36px;
+  padding: 0 8px;
+}
+.daily-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.daily-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 2px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 0 rgba(122, 82, 160, 0.15);
+  font-size: 11px;
+  text-align: center;
+}
+.daily-tile.big {
+  grid-column: span 2;
+  background: linear-gradient(180deg, #fff6d8, #ffe7a8);
+}
+.daily-tile.done {
+  opacity: 0.5;
+}
+.daily-tile.now {
+  outline: 3px solid var(--plum);
+  background: #f1e4fb;
+}
+.daily-n {
+  font-weight: 700;
+}
+.daily-ico {
+  font-size: 22px;
+  line-height: 1.2;
+}

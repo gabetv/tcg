@@ -451,3 +451,10 @@ Suite : mains plus grosses (rayon 0,056) ; anneau de lumière satiné sur les ch
 | Tour | Critique | Défaut | Correction |
 |---|---|---|---|
 | 1 | Sonnet : **non** | peluches lues comme des œufs ; sachets confondus avec des livres ; classeurs façon livres ; fenêtre du bundle peu lisible | mascotte assise en 4 couleurs ; sachets plus grands, sertis crantés, étoile ; liseré clair sur les bundles — **vérifié par capture, pas revu par un critique** (plafond de 2 tours). Suite : classeurs posés de biais avec dos sombre, trois anneaux argentés et une carte vedette dans une pochette ; fenêtre des bundles agrandie, sachets cernés |
+
+### Commandes spéciales, cadeau du jour, publicité
+- **📋 Commandes spéciales** (`src/tycoon/orders.ts`) : un client cherche une carte précise (surtout des communes, parfois une légendaire) et la paie 8× le rachat + 10 min de revenu ; une nouvelle toutes les 2 h, 3 au plus, chacune attend 24 h ; on livre un doublon (on garde toujours un exemplaire), +10 ★ de prestige ; on peut refuser. ☰ › Commandes ; la ligne d'aide en bas et la pastille du ☰ préviennent quand une commande peut être livrée
+- **🎁 Cadeau du jour** (`src/tycoon/daily.ts`) : un par jour du calendrier, série de 7 (pièces, 1 puis 2 puis 3 boosters, jour 7 : booster premium + 1 h de revenu) ; un jour manqué, retour au jour 1 ; la fiche s'ouvre toute seule à l'arrivée (après le guide)
+- **📣 Publicité** (`src/tycoon/ads.ts`) : affiches ×1,3 clients 20 min, radio ×1,6 30 min (rang 1), télé ×2 45 min (rang 3) ; prix en minutes de revenu (au moins 2 000 / 8 000 / 30 000) ; une à la fois ; compte aussi pendant l'absence, au prorata
+- Tout est dans la sauvegarde (relu prudemment) ; 110 tests (7 nouveaux)
+

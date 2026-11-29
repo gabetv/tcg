@@ -77,6 +77,12 @@ export interface EconomyState {
   tuto?: number;
   /** Rang de la boutique : prestige accumulé et rang atteint */
   prestige?: { xp: number; level: number; seen: number };
+  /** Commandes spéciales des clients (une carte précise, bien payée) */
+  orders?: { list: { id: number; num: number; reward: number; until: number; who: string }[]; next: number; seq: number };
+  /** Cadeau du jour : dernier jour ouvert (heure locale) et jour de la série (1 à 7) */
+  daily?: { last: string; streak: number };
+  /** Campagne de pub en cours */
+  ad?: { id: string; mult: number; until: number };
   /** Missions du jour (V4) */
   missions?: { day: string; list: { kind: MissionKind; goal: number; progress: number; claimed: boolean }[] };
 }
@@ -319,6 +325,19 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
   }
   // Le guide ne s'affiche qu'aux nouveaux joueurs (les anciennes sauvegardes n'ont pas ce champ)
   if (typeof d.tuto === 'number') s.tuto = Math.max(0, Math.floor(d.tuto));
+  const od = d.orders;
+  if (od && typeof od === 'object' && Array.isArray(od.list)) {
+    s.orders = {
+      next: num(od.next, 0),
+      seq: Math.max(1, Math.floor(num(od.seq, 1))),
+      list: od.list
+        .filter((o) => o && typeof o === 'object' && Number.isInteger(o.num) && o.num >= 1 && o.num <= 60)
+        .slice(0, 5)
+        .map((o) => ({ id: Math.floor(num(o.id, 0)), num: o.num, reward: Math.max(0, Math.round(num(o.reward, 0))), until: num(o.until, 0), who: typeof o.who === 'string' ? o.who.slice(0, 20) : 'Un client' })),
+    };
+  }
+  if (d.daily && typeof d.daily === 'object' && typeof d.daily.last === 'string') s.daily = { last: d.daily.last.slice(0, 10), streak: Math.min(7, Math.max(1, Math.floor(num(d.daily.streak, 1)))) };
+  if (d.ad && typeof d.ad === 'object' && typeof d.ad.id === 'string') s.ad = { id: d.ad.id, mult: Math.min(3, Math.max(1, num(d.ad.mult, 1))), until: num(d.ad.until, 0) };
   const pr = d.prestige;
   if (pr && typeof pr === 'object') {
     const level = Math.min(5, Math.max(0, Math.floor(num(pr.level, 0))));

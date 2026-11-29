@@ -5,6 +5,7 @@
 // Calibrage : au prix conseillé, des rayons de boosters rapportent net autant que l'ancienne caisse
 // (`incomePerSecond`) — tout l'équilibrage V2 reste valable. Les tables de prix ont été mesurées sur
 // la simulation des clients (V3) ; un prix libre est interpolé entre ces mesures.
+import { adBoostOver } from './ads';
 import { incomePerSecond, registerCapSeconds, regenTickets, type EconomyState, type GridItem, type ProductId } from '../game/economy';
 import { attraction, layoutOf } from './layout';
 import { noteSale, staffOf } from './staff';
@@ -234,8 +235,10 @@ export function accrueSales(s: EconomyState, owned: number, now: number) {
   let gained = 0;
   let restocked = 0;
   let allEmpty = rs.length ? seconds : 0;
+  // Une campagne de pub qui a tourné pendant l'absence : plus de clients, au prorata de sa durée
+  const boost = adBoostOver(s, s.lastTick, now);
   for (const r of rs) {
-    const rate = rayonRate(s, r);
+    const rate = rayonRate(s, r) * boost;
     const price = unitPrice(s, owned, r);
     let left = seconds;
     for (let round = 0; round < 20 && left > 0; round++) {

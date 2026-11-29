@@ -64,6 +64,9 @@ import {
   takeStock,
   unitPrice,
 } from './sales';
+import { ADS, AD_IDS, activeAd, adBlock, adCost, adMult, startAd, type AdId } from './ads';
+import { DAILY, claimDaily, dailyDay, dailyReady, giftOf } from './daily';
+import { ORDERS, canDeliver, deliverOrder, deliverable, dropOrder, orderBook, orderCard, refreshOrders } from './orders';
 import { RANKS, XP, addPrestige, prestigeOf, rankCrowd, rankOf, rankPrice, rankProgress, themeUnlocked, type RankDef } from './rank';
 import { MISSIONS, claimMission, claimable, missionsOf, noteMission, noteRep, rewardOf, type Mission } from './missions';
 import type { MissionKind } from '../game/economy';
@@ -132,6 +135,11 @@ export class TycoonPanel {
   /** Le prochain paiement a été encaissé à la main : petit pourboire */
   private tipNext = false;
   /** Bouton des missions du jour (pastille = récompenses à récupérer) */
+  /** Bouton ☰ : pastille quand une commande peut être livrée ou que le cadeau du jour attend */
+  private readonly menuBtn = el('button', { class: 'tb-more tb-missions', text: '☰', title: 'Achats et améliorations', onClick: () => (this.menu.hidden = !this.menu.hidden) });
+  /** Ligne d'aide en bas, remplacée par la pub en cours ou une commande prête */
+  private readonly tipEl = el('span', { class: 'small muted tb-tip', text: '👆 Touche un rayon, un papier, le comptoir ou le sol : ⭐ toi, tu y vas' });
+  private dailyShown = false;
   private readonly missionBtn = el('button', { class: 'tb-more tb-missions', text: '🎯', title: 'Missions du jour', onClick: () => this.openMissions() });
   private readonly menu = el('div', { class: 'tb-menu card' });
   /** Fiche du bas (cartes d'un meuble) */
@@ -202,7 +210,7 @@ export class TycoonPanel {
           f();
         },
       });
-    this.menu.prepend(own('📐 Agrandir la boutique', () => this.openExpand()), own('👥 Personnel', () => this.openStaff()), own('📊 Bilan du jour', () => this.openStats()));
+    this.menu.prepend(own('🎁 Cadeau du jour', () => this.openDaily()), own('📋 Commandes spéciales', () => this.openOrders()), own('📣 Publicité', () => this.openAds()), own('📐 Agrandir la boutique', () => this.openExpand()), own('👥 Personnel', () => this.openStaff()), own('📊 Bilan du jour', () => this.openStats()));
     // Couper ou remettre les bruitages (le menu reste ouvert pour voir le changement)
     const soundBtn = el('button', { class: 'wide' });
     const soundLabel = () => (soundBtn.textContent = soundOn() ? '🔊 Son : activé' : '🔇 Son : coupé');
@@ -243,10 +251,10 @@ export class TycoonPanel {
       el(
         'div',
         { class: 'tb-row' },
-        el('span', { class: 'small muted tb-tip', text: '👆 Touche un rayon, un papier, le comptoir ou le sol : ⭐ toi, tu y vas' }),
+        this.tipEl,
         this.missionBtn,
         el('button', { class: 'tb-more', text: '🛠️', title: 'Aménager la boutique', onClick: () => this.setEditing(true) }),
-        el('button', { class: 'tb-more', text: '☰', title: 'Achats et améliorations', onClick: () => (this.menu.hidden = !this.menu.hidden) }),
+        this.menuBtn,
       ),
     );
     this.root.append(this.menu, this.sheet, this.tutoEl, this.normal, this.editBox);
@@ -276,7 +284,7 @@ export class TycoonPanel {
 
   /** Ce que la scène et la simulation demandent à la boutique. */
   readonly hooks: TycoonHooks = {
-    popularity: () => crowd(this.eco) * rankCrowd(this.eco) * (performance.now() < this.rushUntil ? 2 : 1),
+    popularity: () => crowd(this.eco) * rankCrowd(this.eco) * adMult(this.eco, Date.now()) * (performance.now() < this.rushUntil ? 2 : 1),
     payTime: () => SIM.pay / paySpeed(this.eco),
     cleaner: () => staffOf(this.eco).cleaner > 0,
     stocker: () => staffOf(this.eco).stocker > 0,
@@ -718,6 +726,158 @@ export class TycoonPanel {
     this.scene?.setLayout(this.grid);
     this.changed();
     this.renderEdit();
+  }
+
+  // ---------- Commandes spéciales ----------
+  private openOrders() {
+    this.menu.hidden = true;
+    refreshOrders(this.eco, Date.now(), this.rng, this.orderBonus());
+    const c = this.game.collection;
+    const b = orderBook(this.eco);
+    const left = (t: number) => {
+      const m = Math.max(0, Math.round((t - Date.now()) / 60000));
+      return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
+    };
+    const rows = b.list.map((o) => {
+      const card = orderCard(o);
+      const have = c.count(o.num);
+      const ok = canDeliver(c, o);
+      return el(
+        'div',
+        { class: `row order-row${ok ? ' ready' : ''}` },
+        el(
+          'div',
+          {},
+          el('strong', { text: `${o.who} cherche ${card.name}` }),
+          el('div', { class: 'small muted', text: `${STARS(card.rarity)} n° ${o.num} · tu en as ${have}${ok ? '' : have === 1 ? ' (il t’en faut un 2e)' : ''} · encore ${left(o.until)}` }),
+        ),
+        el(
+          'div',
+          { class: 'order-btns' },
+          el('button', {
+            class: ok ? 'primary' : '',
+            text: `Livrer · 🪙 ${fmt(o.reward)}`,
+            disabled: !ok,
+            onClick: () => {
+              const got = deliverOrder(this.eco, c, o.id);
+              if (!got) return;
+              sfx('fanfare');
+              buzz([30, 30, 80]);
+              this.scene?.cheer();
+              this.say(`📋 « Merci ! » ${o.who} repart avec sa carte : +🪙 ${fmt(got)} et +${ORDERS.xp} ★ de prestige`);
+              noteSale(this.eco, Date.now(), got);
+              this.changed();
+              this.openOrders();
+            },
+          }),
+          el('button', {
+            class: 'order-drop',
+            text: '✕',
+            title: 'Refuser la commande',
+            onClick: () => {
+              dropOrder(this.eco, o.id);
+              this.changed();
+              this.openOrders();
+            },
+          }),
+        ),
+      );
+    });
+    const next = Math.max(0, Math.round((b.next - Date.now()) / 60000));
+    this.showSheet([
+      el('h3', { text: '📋 Commandes spéciales' }),
+      el('p', { class: 'small muted', text: `Des clients cherchent une carte précise et la paient ${ORDERS.mult}× le rachat. Livre un doublon (tu gardes toujours un exemplaire). Ouvre des boosters pour trouver les cartes demandées !` }),
+      ...(rows.length ? rows : [el('p', { class: 'muted', text: 'Aucune commande pour l’instant.' })]),
+      el('p', { class: 'small muted', text: b.list.length >= ORDERS.max ? `${ORDERS.max} commandes au plus : livre ou refuse pour en recevoir une autre.` : `Prochaine commande dans ${next >= 60 ? `${Math.floor(next / 60)} h ${String(next % 60).padStart(2, '0')}` : `${next} min`}.` }),
+    ]);
+  }
+
+  /** Bonus d'une commande : dix minutes de revenu de la boutique (elle compte à tout moment de la partie). */
+  private orderBonus() {
+    return Math.round(incomePerSecond(this.eco, this.owned) * 600);
+  }
+
+  // ---------- Cadeau du jour ----------
+  private openDaily() {
+    this.menu.hidden = true;
+    const now = Date.now();
+    const ready = dailyReady(this.eco, now);
+    const today = dailyDay(this.eco, now);
+    const ips = incomePerSecond(this.eco, this.owned);
+    const tiles = DAILY.map((_, i) => {
+      const day = i + 1;
+      const g = giftOf(day, ips);
+      const done = ready ? day < today : day <= today;
+      const what = [g.coins ? `🪙 ${fmt(g.coins)}` : '', g.boosters ? `🎴 ×${g.boosters}` : '', g.premium ? `✦ ×${g.premium}` : ''].filter(Boolean).join(' ');
+      return el(
+        'div',
+        { class: `daily-tile${done ? ' done' : ''}${ready && day === today ? ' now' : ''}${day === 7 ? ' big' : ''}` },
+        el('span', { class: 'daily-n', text: `Jour ${day}` }),
+        el('span', { class: 'daily-ico', text: done ? '✓' : g.premium ? '🎁' : g.boosters ? '🎴' : '🪙' }),
+        el('span', { class: 'daily-what', text: what }),
+      );
+    });
+    this.showSheet([
+      el('h3', { text: '🎁 Cadeau du jour' }),
+      el('p', { class: 'small muted', text: 'Un cadeau chaque jour, de plus en plus beau. Si tu manques un jour, la série repart au jour 1.' }),
+      el('div', { class: 'daily-grid' }, ...tiles),
+      ready
+        ? el('button', {
+            class: 'primary wide',
+            text: `Ouvrir le cadeau du jour ${today}`,
+            onClick: () => {
+              const r = claimDaily(this.eco, Date.now(), ips);
+              if (!r) return;
+              sfx('legend');
+              buzz([40, 40, 120]);
+              ui.flash('#fff3c4', 0.4, 0.4);
+              const parts = [r.gift.coins ? `🪙 ${fmt(r.gift.coins)}` : '', r.gift.boosters ? `${r.gift.boosters} booster${r.gift.boosters > 1 ? 's' : ''} 🎴` : '', r.gift.premium ? `${r.gift.premium} booster premium ✦` : ''].filter(Boolean);
+              this.importantUntil = performance.now() + 5000;
+              this.say(`🎁 Jour ${r.day} : ${parts.join(' et ')} !${r.gift.boosters || r.gift.premium ? ' Ouvre-les dans l’onglet Ouvrir.' : ''}`, 5000);
+              this.changed();
+              this.openDaily();
+            },
+          })
+        : el('p', { class: 'tb-build-t', text: `✓ Déjà ouvert aujourd’hui. Reviens demain pour le jour ${(today % 7) + 1} !` }),
+    ]);
+  }
+
+  // ---------- Publicité ----------
+  private openAds() {
+    this.menu.hidden = true;
+    const now = Date.now();
+    const ips = incomePerSecond(this.eco, this.owned);
+    const cur = activeAd(this.eco, now);
+    const rows = AD_IDS.map((id: AdId) => {
+      const a = ADS[id];
+      const why = adBlock(this.eco, id, now, ips);
+      const locked = (this.eco.prestige?.level ?? 0) < a.rank;
+      return el(
+        'div',
+        { class: `row rank-row${cur?.id === id ? ' now' : ''}${locked ? ' locked' : ' got'}` },
+        el('span', { class: 'rank-ic', text: locked ? '🔒' : a.icon }),
+        el('div', {}, el('strong', { text: a.label }), el('div', { class: 'small muted', text: `×${String(a.mult).replace('.', ',')} clients pendant ${a.mins} min${locked ? ` · rang « ${RANKS[a.rank].name} »` : ''}` })),
+        el('button', {
+          class: 'primary',
+          text: `🪙 ${fmt(adCost(id, ips))}`,
+          disabled: !!why,
+          onClick: () => {
+            if (!startAd(this.eco, id, Date.now(), ips)) return;
+            sfx('fanfare');
+            this.scene?.cheer();
+            this.importantUntil = performance.now() + 5000;
+            this.say(`${a.icon} ${a.label} : ×${String(a.mult).replace('.', ',')} clients pendant ${a.mins} min (même si tu pars) !`, 5000);
+            this.changed();
+            this.openAds();
+          },
+        }),
+      );
+    });
+    this.showSheet([
+      el('h3', { text: '📣 Publicité' }),
+      el('p', { class: 'small muted', text: cur ? `En cours : ${ADS[cur.id as AdId]?.label ?? 'campagne'}, encore ${Math.ceil((cur.until - now) / 60000)} min. Une campagne à la fois.` : 'Fais connaître ta boutique : plus de clients pendant un moment, aussi quand tu n’es pas là. Une campagne à la fois.' }),
+      ...rows,
+    ]);
   }
 
   // ---------- Agrandir la boutique ----------
@@ -1267,6 +1427,29 @@ export class TycoonPanel {
     const pr = rankProgress(this.eco);
     this.rankIcon.textContent = rankOf(this.eco).icon;
     this.rankFill.style.width = `${Math.round(pr.k * 100)}%`;
+    // Commandes spéciales : une nouvelle arrive de temps en temps
+    const added = refreshOrders(this.eco, Date.now(), this.rng, this.orderBonus());
+    if (added.length && performance.now() > this.importantUntil) {
+      const o = added[added.length - 1];
+      this.say(`📋 Nouvelle commande : ${o.who} cherche ${orderCard(o).name} (${STARS(orderCard(o).rarity)}) · ☰ › Commandes`, 6000);
+      sfx('bell');
+      this.changed();
+    }
+    const toDeliver = deliverable(this.eco, this.game.collection).length;
+    const gift = dailyReady(this.eco, Date.now());
+    this.menuBtn.dataset.badge = toDeliver + (gift ? 1 : 0) ? String(toDeliver + (gift ? 1 : 0)) : '';
+    // Le cadeau du jour s'ouvre tout seul à l'arrivée (après le guide)
+    if (gift && !this.dailyShown && this.tutoStep > 4 && this.sheet.hidden && !this.editing) {
+      this.dailyShown = true;
+      this.openDaily();
+    }
+    const ad = activeAd(this.eco, Date.now());
+    this.tipEl.textContent = ad
+      ? `${ADS[ad.id as AdId]?.icon ?? '📣'} Pub en cours : ×${String(ad.mult).replace('.', ',')} clients · encore ${Math.ceil((ad.until - Date.now()) / 60000)} min`
+      : toDeliver
+        ? `📋 ${toDeliver > 1 ? `${toDeliver} commandes peuvent` : 'Une commande peut'} être livrée${toDeliver > 1 ? 's' : ''} : ☰ › Commandes`
+        : '👆 Touche un rayon, un papier, le comptoir ou le sol : ⭐ toi, tu y vas';
+    this.tipEl.classList.toggle('tb-tip-on', !!ad || toDeliver > 0);
     // Travaux d'agrandissement : finis (ici ou pendant ton absence) ?
     const gl = this.grid;
     if (gl.build) {
