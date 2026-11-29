@@ -8,7 +8,7 @@ import type { Cell } from './grid';
 import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid } from './layout';
 import { craftItem, floorTexture as decorFloor, makeCounter, makeSign, wallpaper } from './decor';
 import { crown, dioramaBase, freeRuns, makePoster, makeSconce, makeWindow, sunPatch } from './dressing';
-import { makeLitter } from './litter';
+import { bubbleMat, makeLitter } from './litter';
 import { sfx } from '../audio/sfx';
 import { shopKit } from '../scene/shopKit';
 import { kitGeo, kitPart, paint } from '../scene/models';
@@ -63,6 +63,7 @@ export const THOUGHTS: Record<Thought, { icon: string; text: string; ring: strin
   vitrine: { icon: '✨', text: 'Cette vitrine est superbe', ring: '#7d6bd6' },
   sale: { icon: '🗑️', text: 'C’est sale par terre…', ring: '#e2574c' },
   collection: { icon: '🃏', text: 'Un collectionneur veut te parler !', ring: '#e6a700' },
+  caisse: { icon: '🛎️', text: 'Il n’y a personne à la caisse !', ring: '#e2574c' },
 };
 
 function bubbleTexture(t: Thought) {
@@ -181,7 +182,7 @@ interface Body {
 
 type Reaction = 'hop' | 'no' | 'sad' | 'wow' | 'cheer';
 /** Réaction d'un client selon ce qu'il pense */
-const REACT: Partial<Record<Thought, Reaction>> = { content: 'hop', bonplan: 'hop', cher: 'no', rupture: 'sad', file: 'sad', sale: 'no', vitrine: 'wow', collection: 'wow' };
+const REACT: Partial<Record<Thought, Reaction>> = { content: 'hop', bonplan: 'hop', cher: 'no', rupture: 'sad', file: 'sad', sale: 'no', vitrine: 'wow', collection: 'wow', caisse: 'sad' };
 const REACT_TIME: Record<Reaction, number> = { hop: 0.75, no: 0.8, sad: 1.4, wow: 1.1, cheer: 1.2 };
 
 /** Pantalons (clients) */
@@ -312,6 +313,8 @@ export class TycoonScene extends THREE.Group {
   /** Ce qu'on peut toucher pour le plaisir : enseigne, affiches, appliques, fenêtres, porte */
   private pokeables: THREE.Object3D[] = [];
   private readonly emoteTex = new Map<string, THREE.Texture>();
+  /** Bulle 🛎️ au-dessus de la caisse quand un client attend et que personne n'encaisse */
+  private tillBell: THREE.Sprite | null = null;
   /** Feuillages qui ondulent */
   private readonly swayers: THREE.Object3D[] = [];
   /** Fenêtres, affiches et appliques : placées sur les murs là où aucun meuble n'est adossé */
@@ -1331,6 +1334,11 @@ export class TycoonScene extends THREE.Group {
       // Toucher la bulle 🧹 au-dessus d'un papier, ou sa case
       const bubbles = [...this.litterMeshes.values()].map((g) => g.userData.icon as THREE.Object3D);
       const b = this.ray.intersectObjects(bubbles, false)[0];
+      // La sonnette de la caisse : ton personnage y va
+      if (this.tillBell && this.ray.intersectObject(this.tillBell, false).length) {
+        sfx('tap');
+        return this.hooks.tap({ cell, itemId: null, kind: 'counter' });
+      }
       const lit = b ? (b.object.userData.cell as Cell) : cell && this.litterMeshes.has(`${cell.x},${cell.z}`) ? cell : null;
       if (lit) {
         sfx('tap');
@@ -1498,6 +1506,7 @@ export class TycoonScene extends THREE.Group {
       this.pose(b, w, dt, w.busy);
     }
     this.updatePlayer(dt);
+    this.updateTillBell();
     // Le vendeur derrière le comptoir, tourné vers les clients ; il s'active quand quelqu'un paie
     const level = this.hooks.cashierLevel?.() ?? 0;
     if (level > 0 && !this.cashierBody) this.cashierBody = this.makeBody({ look: 0.6 }, 'cashier');
@@ -1508,6 +1517,31 @@ export class TycoonScene extends THREE.Group {
     if (this.cashierBody) {
       const paying = this.sim.customers.some((c) => c.state === 'pay');
       this.pose(this.cashierBody, { x: COUNTER[0].x + 1, z: COUNTER[0].z - 0.45, heading: 0, moving: false, speed: 1.4 }, dt, paying);
+    }
+  }
+
+  /** 🛎️ au-dessus de la caisse : un client attend, ton personnage n'est pas derrière le comptoir. */
+  private updateTillBell() {
+    const want = this.sim.tillWaiting && !this.overlay.visible;
+    if (want && !this.tillBell) {
+      const s = new THREE.Sprite(bubbleMat('🛎️', '#e2574c'));
+      s.renderOrder = 8;
+      s.scale.set(0.01, 0.01, 1);
+      this.world.add(s);
+      this.tillBell = s;
+      gsap.to(s.scale, { x: 0.74, y: 0.85, duration: 0.35, ease: 'back.out(2.5)' });
+      sfx('bell');
+    } else if (!want && this.tillBell) {
+      const s = this.tillBell;
+      this.tillBell = null;
+      gsap.killTweensOf(s.scale);
+      gsap.to(s.scale, { x: 0.01, y: 0.01, duration: 0.2, onComplete: () => this.world.remove(s) });
+    }
+    if (this.tillBell) {
+      const till = this.sim.map.fixtures.find((f) => f.kind === 'counter')!.cells[0];
+      const t = performance.now() / 1000;
+      this.tillBell.position.set(till.x + 0.5, 1.75 + Math.sin(t * 5) * 0.06, till.z + 0.4);
+      this.tillBell.material.rotation = Math.sin(t * 9) * 0.12;
     }
   }
 

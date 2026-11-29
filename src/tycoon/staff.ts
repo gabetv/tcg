@@ -15,12 +15,12 @@ export interface StaffDef {
 }
 
 export const STAFF: Record<StaffRole, StaffDef> = {
-  cashier: { label: 'Vendeur', icon: '🧑‍💼', levels: ['encaisse 1,5× plus vite', 'encaisse 2× plus vite', 'encaisse 2,7× plus vite'], costs: [60000, 150000, 400000] },
+  cashier: { label: 'Vendeur', icon: '🧑‍💼', levels: ['tient la caisse à ta place (1,5× plus vite)', 'encaisse 2× plus vite', 'encaisse 2,7× plus vite'], costs: [60000, 150000, 400000] },
   stocker: { label: 'Magasinier', icon: '📦', levels: ['refait le réassort tout seul, même quand tu es absent'], costs: [200000] },
   cleaner: { label: 'Agent d’entretien', icon: '🧹', levels: ['ramasse les papiers : les clients restent contents'], costs: [80000] },
 };
 
-/** Vitesse d'encaissement selon le niveau du vendeur (0 = personne, c'est toi qui encaisses). */
+/** Vitesse d'encaissement selon le niveau du vendeur (0 = personne : ton personnage doit être derrière le comptoir). */
 export const PAY_SPEED = [1, 1.5, 2, 2.7];
 
 export function staffOf(s: EconomyState) {

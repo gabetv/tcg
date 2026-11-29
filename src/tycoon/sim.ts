@@ -99,10 +99,12 @@ export interface Customer {
   vip?: boolean;
   /** Rayon d'où vient l'article acheté */
   item?: string;
+  /** Temps passé à attendre à la caisse sans personne pour encaisser (s) */
+  waited?: number;
 }
 
 /** Ce que pense un client (bulle au-dessus de sa tête). */
-export type Thought = 'rupture' | 'cher' | 'file' | 'content' | 'bonplan' | 'vitrine' | 'sale' | 'collection';
+export type Thought = 'rupture' | 'cher' | 'file' | 'content' | 'bonplan' | 'vitrine' | 'sale' | 'collection' | 'caisse';
 
 /** Ce que la boutique dit à la simulation (branché sur l'économie ; valeurs neutres par défaut). */
 export interface SimHooks {
@@ -118,6 +120,8 @@ export interface SimHooks {
   paidSat?(item?: string): number;
   /** Durée d'un paiement (s) : le vendeur la raccourcit. */
   payTime?(): number;
+  /** Un vendeur tient la caisse (sinon, il faut que ton personnage soit derrière le comptoir) */
+  cashier?(): boolean;
   /** Employés embauchés */
   cleaner?(): boolean;
   stocker?(): boolean;
@@ -153,6 +157,9 @@ export const SIM = {
   litterMax: 14,
   /** Le collectionneur attend (s) */
   vipWait: 40,
+  /** Personne à la caisse : le client le dit au bout de [0] s, perd patience à [1] s puis à [2] s */
+  tillPatience: [2.5, 10, 22] as [number, number, number],
+  tillPenalty: 0.7,
   /** Chance d'afficher la bulle (pour ne pas noyer l'écran). */
   say: { paid: [0.6, 0.35, 0.4, 0.7], tooExpensive: 0.8, showcase: 0.5 },
 };
@@ -286,6 +293,15 @@ export class ShopSim {
     if (i < 0) return false;
     this.litter.splice(i, 1);
     this.events.push({ t: 'cleaned', x: cell.x, z: cell.z });
+    return true;
+  }
+
+  /** Un papier tombe sur une case libre (premier lancement guidé). */
+  dropLitter() {
+    const c = this.randomFree();
+    if (this.litter.some((l) => l.x === c.x && l.z === c.z) || (c.x === this.map.door.x && c.z === this.map.door.z)) return false;
+    this.litter.push(c);
+    this.events.push({ t: 'litter', x: c.x, z: c.z });
     return true;
   }
 
@@ -593,6 +609,19 @@ export class ShopSim {
     }
   }
 
+  /** Quelqu'un encaisse : le vendeur, ou ton personnage arrêté derrière le comptoir. */
+  tillManned() {
+    if (this.hooks.cashier?.()) return true;
+    const pl = this.player;
+    const till = this.tillCell();
+    return !pl.moving && Math.floor(pl.x) === till.x && Math.floor(pl.z) === till.z;
+  }
+
+  /** Un client attend à la caisse et personne n'est là pour encaisser. */
+  get tillWaiting() {
+    return this.customers.some((c) => c.state === 'pay') && !this.tillManned();
+  }
+
   /** Le joueur encaisse à la main : le paiement en cours se termine tout de suite. */
   serveNow() {
     const c = this.customers.find((x) => x.state === 'pay' && x.timer > 0.05);
@@ -712,6 +741,18 @@ export class ShopSim {
         }
         break;
       case 'pay':
+        if (!this.tillManned()) {
+          // Personne derrière le comptoir : il attend, et s'impatiente
+          const before = c.waited ?? 0;
+          c.waited = before + dt;
+          const [tell, angry1, angry2] = SIM.tillPatience;
+          if (before < tell && c.waited >= tell) this.say(c, 'caisse');
+          if ((before < angry1 && c.waited >= angry1) || (before < angry2 && c.waited >= angry2)) {
+            c.sat -= SIM.tillPenalty;
+            this.say(c, 'caisse');
+          }
+          break;
+        }
         c.timer -= dt;
         if (c.timer > 0) break;
         this.events.push({ t: 'pay', id: c.id, kind: c.target?.kind ?? 'shelf', x: c.x, z: c.z, item: c.item });

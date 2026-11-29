@@ -9,6 +9,7 @@ import { Binder, SLOT_W, type MiniFace } from '../scene/Binder';
 import { PACK_W, Pack, TEAR_Y } from '../scene/Pack';
 import type { Stage } from '../scene/stage';
 import { ui, type Action } from '../ui';
+import { buzz, sfx } from '../audio/sfx';
 import { CATALOG, cardByNum, type CardDef } from './catalog';
 import { Collection, pageOf, slotOf, type AddResult } from './collection';
 import { boosterPrice, boxPrice, buyBooster, buyBox, takePack, type EconomyState } from './economy';
@@ -173,7 +174,12 @@ export class Game {
   // ---------- Entrées ----------
   down(x: number) {
     this.drag = { x0: x, x, dragging: false };
-    if (this.phase === 'idle' && !this.busy) this.pack.shiver(this.best);
+    if (this.phase === 'idle' && !this.busy) {
+      this.pack.shiver(this.best);
+      sfx('rustle');
+      // Le paquet vibre plus fort quand il cache une carte rare
+      if (this.best >= 2) buzz(15 + this.best * 10);
+    }
   }
 
   move(x: number) {
@@ -187,6 +193,7 @@ export class Game {
 
   /** Avance la déchirure jusqu'à p (0..1), éclats compris. */
   private tearTo(p: number) {
+    if (p > this.lastTear + 0.015) sfx('rip', 0, p);
     this.pack.setProgress(p);
     // Éclats de papier au bout de la déchirure, proportionnels à l'avancée
     if (CONFIG.tearFlakes && p > this.lastTear + 0.01) {
@@ -374,6 +381,7 @@ export class Game {
     this.pack.reset();
     this.pack.position.y = this.stage.view.h;
     gsap.to(this.pack.position, { y: 0, duration: 0.6, ease: 'bounce.out' });
+    sfx('thud', 0.3);
     this.hooks.onChange();
     ui.hint(`${this.premium ? 'Booster premium ✦ · ' : ''}Glisse le doigt le long du haut du paquet pour le déchirer`);
     ui.badges([]);
@@ -438,6 +446,8 @@ export class Game {
     });
 
     const torn = this.pack.tearOff();
+    sfx('tear');
+    buzz(this.best >= 3 ? [30, 40, 60] : 25);
     if (CONFIG.burst && this.best >= 2) {
       const g = RARITY_GLOW[this.best];
       this.tmp.set(0, TEAR_Y + 0.1, 0.1);
@@ -452,6 +462,7 @@ export class Game {
     this.cards.forEach((c, i) => {
       gsap.to(c.position, { y: 1.1, duration: 0.35, delay: i * 0.03, ease: 'power2.out' });
     });
+    sfx('cards');
     gsap.to(this.pack.position, { y: -this.stage.view.h - 2, duration: 0.6, delay: 0.15, ease: 'power2.in' });
     await wait(0.45);
     this.cards.forEach((c, i) => {
@@ -478,13 +489,18 @@ export class Game {
       this.busy = true;
       if (isHit && c.rarity >= 2) await this.anticipate(c);
       const flipped = c.flip(true);
+      sfx('flip');
       if (c.rarity >= 3) {
         await wait(CONFIG.flipDuration * 0.45);
         this.celebrate(c);
         this.showRarity(c);
       }
       await flipped;
-      if (c.rarity < 3) this.showRarity(c);
+      if (c.rarity < 3) {
+        this.showRarity(c);
+        sfx('reveal', 0, c.rarity);
+        if (c.rarity >= 2) buzz(20);
+      }
       this.busy = false;
       ui.hint(isHit ? 'Touche pour voir ton booster' : 'Touche pour la suivante');
       return;
@@ -494,6 +510,7 @@ export class Game {
     if (this.rays.visible) gsap.to(this.rays, { intensity: 0, duration: 0.3 });
     this.stage.dim(1);
     gsap.to(c.position, { x: this.stage.view.w / 2 + CARD_W, y: '+=0.4', duration: 0.35, ease: 'power2.in' });
+    sfx('swish');
     gsap.to(c.rotation, { z: -0.35, duration: 0.35 });
     this.revealIdx++;
     const next = this.cards[this.revealIdx];
@@ -519,6 +536,9 @@ export class Game {
   private anticipate(c: CardMesh): Promise<void> {
     const amp = 0.02 + 0.025 * (c.rarity - 2);
     ui.hint('…');
+    // Durée du tremblement (répétitions × aller-retour), pour caler la montée du son dessus
+    sfx('riser', 0, (8 + c.rarity * 2 + 1) * 0.045);
+    buzz([10, 60, 10, 60, 10, 60]);
     return new Promise((done) => {
       gsap.fromTo(
         c.position,
@@ -537,6 +557,8 @@ export class Game {
     // L'éclair se passe derrière la carte (rayons qui explosent puis retombent) : la carte reste nette.
     // Le voile HTML ne touche que les bords de l'écran, brièvement.
     ui.flash(legendary ? '#fff3c4' : '#ffffff', legendary ? 0.55 : 0.35, 0.3);
+    sfx(legendary ? 'legend' : 'epic');
+    buzz(legendary ? [60, 50, 120, 50, 200] : [50, 40, 90]);
     gsap.fromTo(c.scale, { x: legendary ? 1.14 : 1.08, y: legendary ? 1.14 : 1.08 }, { x: 1, y: 1, duration: 0.8, ease: 'elastic.out(1, 0.4)' });
     if (CONFIG.rays) {
       this.rays.setColor(g.color);
@@ -575,6 +597,7 @@ export class Game {
       gsap.to(c.scale, { x: s, y: s, z: s, duration: 0.5, delay: i * 0.07 });
     });
     ui.badges(this.results.map((r) => (r.isNew ? 'NOUVELLE' : `×${r.count}`)));
+    if (this.results.some((r) => r.isNew)) sfx('newcard', 0.5);
     this.hooks.onChange();
     this.fast = false;
     this.busy = false;

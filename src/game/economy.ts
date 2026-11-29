@@ -73,6 +73,10 @@ export interface EconomyState {
   staff?: { cashier: number; stocker: number; cleaner: number };
   /** V3 phase 4 — bilan du jour et de la veille */
   stats?: { today: DayStats; yesterday: DayStats | null };
+  /** Premier lancement guidé : étape en cours (absent ou ≥ 4 = terminé) */
+  tuto?: number;
+  /** Rang de la boutique : prestige accumulé et rang atteint */
+  prestige?: { xp: number; level: number; seen: number };
   /** Missions du jour (V4) */
   missions?: { day: string; list: { kind: MissionKind; goal: number; progress: number; claimed: boolean }[] };
 }
@@ -134,6 +138,7 @@ export function newEconomy(now: number): EconomyState {
     lastTick: now,
     arena: { stage: 0, cleared: 0, tickets: ECO.arenaTickets, ticketTick: now },
     shop: { pieces: {}, shown: {}, wall: 0, floor: 0 },
+    tuto: 0,
   };
 }
 
@@ -310,6 +315,13 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
   if (st && typeof st === 'object') {
     s.staff = { cashier: Math.min(3, Math.floor(num(st.cashier, 0))), stocker: Math.min(1, Math.floor(num(st.stocker, 0))), cleaner: Math.min(1, Math.floor(num(st.cleaner, 0))) };
   }
+  // Le guide ne s'affiche qu'aux nouveaux joueurs (les anciennes sauvegardes n'ont pas ce champ)
+  if (typeof d.tuto === 'number') s.tuto = Math.max(0, Math.floor(d.tuto));
+  const pr = d.prestige;
+  if (pr && typeof pr === 'object') {
+    const level = Math.min(5, Math.max(0, Math.floor(num(pr.level, 0))));
+    s.prestige = { xp: Math.max(0, num(pr.xp, 0)), level, seen: Math.min(level, Math.max(0, Math.floor(num(pr.seen, level)))) };
+  }
   const day = (x: unknown): DayStats | null => {
     if (!x || typeof x !== 'object') return null;
     const o = x as Partial<DayStats>;
@@ -419,17 +431,30 @@ export const SPOTS: { id: string; place: Place }[] = [
 ];
 
 /** Décors (papier peint : [fond, rayure] ; parquet : [lame, lame]). Gratuits. */
-export const WALLS: { label: string; colors: [string, string] }[] = [
+/** Décors ; `rank` = rang de la boutique qui le débloque (boutique de gestion). */
+export interface Theme {
+  label: string;
+  colors: [string, string];
+  rank?: number;
+  /** Sol en carreaux (sinon parquet) */
+  checker?: boolean;
+}
+export const WALLS: Theme[] = [
   { label: 'Rose bonbon', colors: ['#fbe3e8', '#f5d0d9'] },
   { label: 'Menthe', colors: ['#dff3ea', '#c9eadb'] },
   { label: 'Lavande', colors: ['#ebe4fb', '#dcd1f5'] },
   { label: 'Pêche', colors: ['#ffe8d9', '#ffd7c0'] },
   { label: 'Nuit', colors: ['#3a3157', '#463b69'] },
+  { label: 'Citron', colors: ['#fff6cf', '#fbe9a6'], rank: 1 },
+  { label: 'Or royal', colors: ['#f6e6bd', '#e8cf8f'], rank: 3 },
+  { label: 'Ciel étoilé', colors: ['#27315c', '#33407a'], rank: 5 },
 ];
-export const FLOORS: { label: string; colors: [string, string] }[] = [
+export const FLOORS: Theme[] = [
   { label: 'Chêne clair', colors: ['#d8b393', '#ceaa88'] },
   { label: 'Noyer', colors: ['#9c7357', '#8e684e'] },
-  { label: 'Damier', colors: ['#f4eee9', '#cfc3d6'] },
+  { label: 'Damier', colors: ['#f4eee9', '#cfc3d6'], checker: true },
+  { label: 'Marbre', colors: ['#f7f4f8', '#dfd8e6'], checker: true, rank: 2 },
+  { label: 'Damier menthe', colors: ['#e8f7f0', '#bfe4d3'], checker: true, rank: 4 },
 ];
 
 export interface ShopLayout {

@@ -765,7 +765,7 @@ export class ShopScene extends THREE.Group {
     );
     this.wallMat.needsUpdate = true;
     const [a, b] = FLOORS[floor % FLOORS.length].colors;
-    const checker = floor % FLOORS.length === 2;
+    const checker = !!FLOORS[floor % FLOORS.length].checker;
     this.floorMat.map?.dispose();
     this.floorMat.map = canvasTex(
       256,

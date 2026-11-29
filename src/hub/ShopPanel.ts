@@ -34,6 +34,7 @@ import type { Game } from '../game/Game';
 import type { ShopPick, ShopScene, Station } from '../scene/ShopScene';
 import { SPOT_POS } from '../scene/ShopFurniture';
 import { STARS, el, fmt, fmt1, fmtDuration } from './dom';
+import { RANKS, themeUnlocked } from '../tycoon/rank';
 
 /** Ce que montre la fiche du bas. */
 type SheetState =
@@ -428,9 +429,9 @@ export class ShopPanel {
       close,
       el('h2', { text: 'Décor de la boutique' }),
       el('h3', { text: 'Papier peint' }),
-      el('div', { class: 'swatches' }, ...WALLS.map((w, i) => swatch(w.label, w.colors, e.shop.wall === i, () => (e.shop.wall = i)))),
+      el('div', { class: 'swatches' }, ...WALLS.map((w, i) => (themeUnlocked(e, w.rank) ? swatch(w.label, w.colors, e.shop.wall === i, () => (e.shop.wall = i)) : swatch(`🔒 ${RANKS[w.rank!].icon}`, w.colors, false, () => {})))),
       el('h3', { text: 'Sol' }),
-      el('div', { class: 'swatches' }, ...FLOORS.map((w, i) => swatch(w.label, w.colors, e.shop.floor === i, () => (e.shop.floor = i)))),
+      el('div', { class: 'swatches' }, ...FLOORS.map((w, i) => (themeUnlocked(e, w.rank) ? swatch(w.label, w.colors, e.shop.floor === i, () => (e.shop.floor = i)) : swatch(`🔒 ${RANKS[w.rank!].icon}`, w.colors, false, () => {})))),
     );
   }
 }

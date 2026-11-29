@@ -8,6 +8,7 @@
 import { incomePerSecond, registerCapSeconds, regenTickets, type EconomyState, type GridItem, type ProductId } from '../game/economy';
 import { attraction, layoutOf } from './layout';
 import { noteSale, staffOf } from './staff';
+import { XP, addPrestige } from './rank';
 
 export const SALES = {
   /** Ventes par seconde à popularité 1 et prix conseillé, mesurées sur la simulation des clients (tycoon.test). */
@@ -251,7 +252,11 @@ export function accrueSales(s: EconomyState, owned: number, now: number) {
   const steady = steadyRepAt(avgPrice) - (staff.cleaner ? 0 : SALES.litterRep);
   ss.rep = drift(ss.rep, steady, seconds - allEmpty);
   if (allEmpty > 0) ss.rep = drift(ss.rep, SALES.emptyRep, allEmpty);
-  if (sold > 0) noteSale(s, now, gained, sold, true);
+  if (sold > 0) {
+    noteSale(s, now, gained, sold, true);
+    // Le prestige gagné en ton absence : un quart ; les rangs atteints sont annoncés au retour (voir le panneau)
+    addPrestige(s, Math.floor(sold * XP.awayShare));
+  }
   s.lastTick = Math.max(s.lastTick, now);
   regenTickets(s, now);
   return { gained, sold, seconds, emptySeconds: allEmpty, restocked };

@@ -250,10 +250,49 @@ describe('personnage du joueur', () => {
     expect(sim.player.atTill).toBe(false);
     sim.playerDo({ kind: 'serve' });
     const done = run(sim, 15);
-    expect(done).toEqual([{ kind: 'serve', ok: false }]); // personne ne payait
+    expect(done.map((d) => d.kind)).toEqual(['serve']);
     expect(sim.player.atTill).toBe(true);
     const counter = sim.map.fixtures.find((f) => f.kind === 'counter')!.cells[0];
     expect(Math.floor(sim.player.x)).toBe(counter.x);
     expect(Math.floor(sim.player.z)).toBe(counter.z - 1);
+  });
+
+  it('sans vendeur, le client attend que ton personnage soit à la caisse', () => {
+    let cashier = false;
+    const sim = new ShopSim(defaultMap(), mulberry32(3), { popularity: () => 2, price: () => 1, buyMult: () => 9, takeStock: () => true, cashier: () => cashier });
+    let spot = { x: 0, z: 0 };
+    for (let z = sim.map.d - 1; z >= 0 && !spot.x; z--) for (let x = 1; x < sim.map.w; x++) if (sim.grid.isFree(x, z)) spot = { x, z };
+    sim.playerDo({ kind: 'walk', cell: spot });
+    let paid = 0;
+    let told = 0;
+    const go = (secs: number) => {
+      for (let t = 0; t < secs; t += 0.1) {
+        sim.step(0.1);
+        for (const e of sim.events) {
+          if (e.t === 'pay') paid++;
+          if (e.t === 'thought' && e.kind === 'caisse') told++;
+        }
+        sim.events.length = 0;
+      }
+    };
+    go(60);
+    expect(paid).toBe(0);
+    expect(told).toBeGreaterThan(0);
+    expect(sim.tillWaiting).toBe(true);
+    expect(sim.customers.find((c) => c.state === 'pay')!.sat).toBeLessThan(3.5);
+    // Ton personnage revient : la file se vide
+    sim.playerDo({ kind: 'walk', cell: spot }); // (annule rien : déjà sur place)
+    sim.player.tasks.length = 0;
+    sim.playerDo({ kind: 'serve' });
+    go(30);
+    expect(paid).toBeGreaterThan(1);
+    expect(sim.tillManned()).toBe(true);
+    // Un vendeur : plus besoin d'être là
+    cashier = true;
+    sim.playerDo({ kind: 'walk', cell: spot });
+    const before = paid;
+    go(40);
+    expect(sim.tillManned()).toBe(true);
+    expect(paid).toBeGreaterThan(before);
   });
 });

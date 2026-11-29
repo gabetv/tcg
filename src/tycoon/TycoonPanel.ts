@@ -6,7 +6,8 @@ import { FLOORS, UPGRADES, WALLS, cardDisplayIncome, incomePerSecond, sellValue,
 import type { ShopPanel } from '../hub/ShopPanel';
 import { STARS, el, fmt, fmt1, fmtDuration } from '../hub/dom';
 import { ui } from '../ui';
-import { setSound, sfx, soundOn } from '../audio/sfx';
+import { buzz, setSound, sfx, soundOn } from '../audio/sfx';
+import { musicOn, setMusic } from '../audio/music';
 import {
   GRID_DEFS,
   canPlace,
@@ -52,6 +53,7 @@ import {
   takeStock,
   unitPrice,
 } from './sales';
+import { RANKS, XP, addPrestige, prestigeOf, rankCrowd, rankOf, rankPrice, rankProgress, themeUnlocked, type RankDef } from './rank';
 import { MISSIONS, claimMission, claimable, missionsOf, noteMission, noteRep, rewardOf, type Mission } from './missions';
 import type { MissionKind } from '../game/economy';
 import { THOUGHTS, fmtCoins, type TapHit, type TycoonHooks, type TycoonScene } from './TycoonScene';
@@ -76,7 +78,7 @@ import {
 const VIP_EVERY: [number, number] = [240, 420];
 const RUSH_EVERY: [number, number] = [300, 480];
 const RUSH_SECONDS = 45;
-const COMPLAINTS: Thought[] = ['rupture', 'cher', 'file', 'sale'];
+const COMPLAINTS: Thought[] = ['rupture', 'cher', 'file', 'sale', 'caisse'];
 
 /** Ce que les clients pensent d'un prix (niveau 0 = bon plan … 3 = très cher). */
 const FACES = [
@@ -104,6 +106,11 @@ export class TycoonPanel {
   readonly root = el('div', { class: 'tycoon-bar card' });
   private readonly stars = el('span', { class: 'tb-stars' });
   private readonly repN = el('span', { class: 'tb-rep-n' });
+  /** Rang de la boutique : icône et petite barre vers le rang suivant */
+  private readonly rankIcon = el('span', { class: 'tb-rank-i' });
+  private readonly rankFill = el('i');
+  /** Bulle du premier lancement guidé */
+  private readonly tutoEl = el('div', { class: 'tuto' });
   private readonly stockTxt = el('div', { class: 'small muted tb-stock-txt' });
   private readonly stockPct = el('strong');
   private readonly fill = el('div', { class: 'bar-fill tb-fill' });
@@ -192,12 +199,25 @@ export class TycoonPanel {
       soundLabel();
       sfx('tap');
     });
-    this.menu.append(soundBtn);
+    const musicBtn = el('button', { class: 'wide' });
+    const musicLabel = () => (musicBtn.textContent = musicOn() ? '🎵 Musique : activée' : '🎵 Musique : coupée');
+    musicLabel();
+    musicBtn.addEventListener('click', () => {
+      setMusic(!musicOn());
+      musicLabel();
+    });
+    this.menu.append(soundBtn, musicBtn);
     this.normal.append(
       el(
         'div',
         { class: 'tb-row' },
-        el('div', { class: 'tb-rep' }, this.stars, this.repN),
+        el(
+          'button',
+          { class: 'tb-rep', title: 'Rang de la boutique', onClick: () => this.openRank() },
+          this.stars,
+          this.repN,
+          el('span', { class: 'tb-rank' }, this.rankIcon, el('span', { class: 'tb-rank-bar' }, this.rankFill)),
+        ),
         el(
           'div',
           { class: 'tb-stock' },
@@ -216,7 +236,8 @@ export class TycoonPanel {
         el('button', { class: 'tb-more', text: '☰', title: 'Achats et améliorations', onClick: () => (this.menu.hidden = !this.menu.hidden) }),
       ),
     );
-    this.root.append(this.menu, this.sheet, this.normal, this.editBox);
+    this.root.append(this.menu, this.sheet, this.tutoEl, this.normal, this.editBox);
+    this.renderTuto();
     this.tick();
   }
 
@@ -242,11 +263,12 @@ export class TycoonPanel {
 
   /** Ce que la scène et la simulation demandent à la boutique. */
   readonly hooks: TycoonHooks = {
-    popularity: () => crowd(this.eco) * (performance.now() < this.rushUntil ? 2 : 1),
+    popularity: () => crowd(this.eco) * rankCrowd(this.eco) * (performance.now() < this.rushUntil ? 2 : 1),
     payTime: () => SIM.pay / paySpeed(this.eco),
     cleaner: () => staffOf(this.eco).cleaner > 0,
     stocker: () => staffOf(this.eco).stocker > 0,
     cashierLevel: () => staffOf(this.eco).cashier,
+    cashier: () => staffOf(this.eco).cashier > 0,
     vipDue: () => {
       if (performance.now() < this.nextVip || this.offer) return false;
       this.nextVip = performance.now() + 1000 * (VIP_EVERY[0] + this.rng() * (VIP_EVERY[1] - VIP_EVERY[0]));
@@ -283,6 +305,11 @@ export class TycoonPanel {
     },
     sell: (item) => {
       let v = sellOne(this.eco, this.owned, item);
+      // Prestige de la boutique : les clients paient un peu plus
+      const extra = v * (rankPrice(this.eco) - 1);
+      this.eco.coins += extra;
+      v += extra;
+      this.prestige(XP.sale);
       if (this.tipNext) {
         // Encaissé à la main : le client laisse un pourboire
         this.tipNext = false;
@@ -292,6 +319,7 @@ export class TycoonPanel {
         this.say(`🤝 Encaissé à la main · pourboire +🪙 ${fmtCoins(tip)}`, 2500);
       }
       noteSale(this.eco, Date.now(), v);
+      this.tutoDone(2);
       this.mission('sell');
       const product = rayons(this.eco).find((x) => x.id === item)?.product;
       if (product === 'coffret' || product === 'etuis') this.mission(product);
@@ -300,6 +328,7 @@ export class TycoonPanel {
     },
     visit: (sat) => {
       if (sat >= 4.5) this.mission('happy');
+      if (sat >= 4.5) this.prestige(XP.happy);
       noteVisit(this.eco, sat);
       noteVisitor(this.eco, Date.now(), sat);
     },
@@ -316,7 +345,7 @@ export class TycoonPanel {
   private thought(kind: Thought) {
     if (COMPLAINTS.includes(kind)) noteComplaint(this.eco, Date.now(), kind);
     // Les plaintes importantes s'affichent aussi en haut, avec ce qu'il faut faire (au plus une toutes les 6 s)
-    if (kind !== 'rupture' && kind !== 'file' && kind !== 'sale') return;
+    if (kind !== 'rupture' && kind !== 'file' && kind !== 'sale' && kind !== 'caisse') return;
     const now = performance.now();
     if (now - this.lastThought < 6000 || now < this.importantUntil) return;
     this.lastThought = now;
@@ -324,7 +353,9 @@ export class TycoonPanel {
     const advice =
       kind === 'rupture'
         ? 'touche le rayon vide (⚠️) puis « Ouvrir un carton » : ton personnage l’apporte'
-        : kind === 'file'
+        : kind === 'caisse'
+          ? 'touche la sonnette 🛎️ ou le comptoir : ton personnage va encaisser (ou embauche un vendeur, ☰ › Personnel)'
+          : kind === 'file'
           ? st.cashier < 3
             ? `${st.cashier ? 'forme' : 'embauche'} un vendeur (☰ › Personnel)`
             : 'trop de monde à la fois'
@@ -402,18 +433,20 @@ export class TycoonPanel {
       if (n < 1) return this.say(fillOf(this.eco, it) >= 0.999 ? '📦 Ce rayon était déjà plein' : '✋ Pas assez de pièces pour ce carton');
       this.scene?.unbox(it.id, fillOf(this.eco, it));
       this.mission('carton');
+      this.tutoDone(1);
       this.say(`📦 Carton rangé : ${fmt(n)} ${productOf(it).label.toLowerCase()} en rayon`);
       this.changed();
     } else if (task.kind === 'clean') {
       if (!ok) return;
       this.say('🧹 Papier ramassé');
       this.mission('clean');
+      this.tutoDone(3);
     } else if (task.kind === 'serve') {
       if (ok) {
         // Le paiement se termine à l'instant : le client laisse un pourboire
         this.tipNext = true;
         this.mission('serve');
-      } else this.say('🪙 Personne à encaisser pour l’instant : tu attends à la caisse (touche le comptoir quand un client paie)');
+      } else if (performance.now() > this.importantUntil) this.say('🪙 Tu es à la caisse : les clients qui arrivent paient tout de suite. Sans vendeur, reste là pour encaisser !');
     }
   }
 
@@ -469,6 +502,7 @@ export class TycoonPanel {
               onClick: () => {
                 const got = claimMission(this.eco, this.owned, Date.now(), i);
                 if (!got) return;
+                this.prestige(XP.mission);
                 this.say(got.packs ? `🎴 +${got.packs} booster à ouvrir !` : `🪙 +${fmt(got.coins)} !`);
                 ui.flash('#fff3c4', 0.35, 0.4);
                 this.changed();
@@ -486,6 +520,7 @@ export class TycoonPanel {
     if (!it) return;
     salesOf(this.eco);
     this.rayonOpen = id;
+    this.tutoDone(0);
     const num = rayons(this.eco).indexOf(it) + 1;
     const P = productOf(it);
     const m = it.price ?? 1;
@@ -776,9 +811,116 @@ export class TycoonPanel {
       el('h3', { text: '🎨 Décor' }),
       el('p', { class: 'muted', text: 'Gratuit : change autant que tu veux.' }),
       el('div', { class: 'small', text: 'Papier peint' }),
-      el('div', { class: 'swatches' }, ...WALLS.map((w, i) => swatch(w.label, w.colors, shop.wall === i, () => ((shop.wall = i), apply())))),
+      el('div', { class: 'swatches' }, ...WALLS.map((w, i) => (themeUnlocked(this.eco, w.rank) ? swatch(w.label, w.colors, shop.wall === i, () => ((shop.wall = i), apply())) : this.lockedSwatch(w.label, w.colors, w.rank!)))),
       el('div', { class: 'small', text: 'Sol' }),
-      el('div', { class: 'swatches' }, ...FLOORS.map((f, i) => swatch(f.label, f.colors, shop.floor === i, () => ((shop.floor = i), apply())))),
+      el('div', { class: 'swatches' }, ...FLOORS.map((f, i) => (themeUnlocked(this.eco, f.rank) ? swatch(f.label, f.colors, shop.floor === i, () => ((shop.floor = i), apply())) : this.lockedSwatch(f.label, f.colors, f.rank!)))),
+    ]);
+  }
+
+  /** Décor pas encore débloqué : grisé, il dit quel rang l'ouvre. */
+  private lockedSwatch(label: string, colors: [string, string], rank: number) {
+    return el(
+      'button',
+      { class: 'swatch locked', onClick: () => this.say(`🔒 ${label} : se débloque au rang ${RANKS[rank].icon} ${RANKS[rank].name}`) },
+      el('span', { class: 'chip-color', html: `<i style="background:${colors[0]}"></i><i style="background:${colors[1]}"></i>` }),
+      el('span', { text: `🔒 ${label}` }),
+    );
+  }
+
+  // ---------- Premier lancement guidé ----------
+  /** Étapes : chacune se termine toute seule quand le joueur l'a faite. */
+  private static readonly TUTO = [
+    '👋 Bienvenue dans ta boutique ! Touche un rayon pour voir ce qu’il vend.',
+    '📦 Touche « Ouvrir un carton » : ton personnage va remplir le rayon (ça coûte un peu de pièces).',
+    '🛎️ Les clients paient à la caisse, et seulement si ton personnage est derrière le comptoir ! Touche le comptoir pour qu’il y retourne, et attends une vente.',
+    '🧹 Oh, un papier par terre ! Touche la bulle 🧹 : ton personnage le ramasse.',
+  ];
+
+  private get tutoStep() {
+    return this.eco.tuto ?? 99;
+  }
+
+  /** L'étape `step` est faite : on passe à la suivante. */
+  private tutoDone(step: number) {
+    if (this.tutoStep !== step) return;
+    this.eco.tuto = step + 1;
+    sfx('newcard');
+    if (this.eco.tuto === 3) setTimeout(() => this.scene?.sim.dropLitter(), 600);
+    this.renderTuto();
+    this.changed();
+  }
+
+  private renderTuto() {
+    const step = this.tutoStep;
+    this.tutoEl.hidden = step > TycoonPanel.TUTO.length;
+    if (this.tutoEl.hidden) return;
+    const skip = el('button', { class: 'tuto-skip', text: 'Passer', onClick: () => ((this.eco.tuto = 99), this.renderTuto(), this.changed()) });
+    if (step === TycoonPanel.TUTO.length) {
+      // Fin : où aller ensuite
+      this.tutoEl.replaceChildren(
+        el('span', { class: 'tuto-n', text: '✓' }),
+        el('span', { class: 'tuto-t', text: '✨ Bravo, tu sais tenir ta boutique ! Ouvre tes boosters dans l’onglet Ouvrir. Les missions 🎯 et le rang ⭐ (touche les étoiles) te guident ensuite.' }),
+        el('button', { class: 'primary tuto-skip', text: 'C’est parti', onClick: () => ((this.eco.tuto = 99), this.renderTuto(), this.changed()) }),
+      );
+    } else {
+      this.tutoEl.replaceChildren(el('span', { class: 'tuto-n', text: `${step + 1}/${TycoonPanel.TUTO.length}` }), el('span', { class: 'tuto-t', text: TycoonPanel.TUTO[step] }), skip);
+    }
+    gsap.fromTo(this.tutoEl, { y: 8, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: 'back.out(2)' });
+  }
+
+  // ---------- Rang de la boutique ----------
+  /** Gagne du prestige ; un rang atteint est fêté. */
+  private prestige(n: number) {
+    this.celebrateRanks(addPrestige(this.eco, n));
+  }
+
+  private celebrateRanks(reached: RankDef[]) {
+    const r = reached[reached.length - 1];
+    if (!r) return;
+    const pg = prestigeOf(this.eco);
+    pg.seen = pg.level;
+    sfx('legend');
+    buzz([60, 50, 120, 50, 200]);
+    ui.flash('#fff3c4', 0.5, 0.5);
+    this.scene?.cheer();
+    const gifts = reached.reduce((a, x) => ({ premium: a.premium + x.reward.premium, coins: a.coins + x.reward.coins }), { premium: 0, coins: 0 });
+    this.importantUntil = performance.now() + 7000;
+    this.say(`${r.icon} Nouveau rang : ${r.name} ! Cadeau : ${gifts.premium} booster${gifts.premium > 1 ? 's' : ''} premium ✦ et 🪙 ${fmt(gifts.coins)}`, 7000);
+    gsap.fromTo('.tb-rep', { scale: 1.4 }, { scale: 1, duration: 0.8, ease: 'elastic.out(1, 0.4)' });
+    this.changed();
+    this.openRank(r);
+  }
+
+  /** Les rangs, ce qu'il manque pour le suivant, ce que chacun donne. */
+  private openRank(justReached?: RankDef) {
+    const p = prestigeOf(this.eco);
+    const pr = rankProgress(this.eco);
+    const bar = el('i', { class: 'tb-fill' });
+    bar.style.width = `${Math.round(pr.k * 100)}%`;
+    const rows = RANKS.map((r, i) => {
+      const got = p.level >= i;
+      const perks = [
+        r.reward.premium ? `🎴 ${r.reward.premium} premium ✦` : '',
+        r.reward.coins ? `🪙 ${fmt(r.reward.coins)}` : '',
+        r.unlock ? `🎨 ${r.unlock}` : '',
+        i ? `+${Math.round(i * 6)} % de clients, +${Math.round(i * 3)} % sur les prix` : 'le début de l’aventure',
+      ].filter(Boolean);
+      return el(
+        'div',
+        { class: `row rank-row${got ? ' got' : ''}${i === p.level ? ' now' : ''}` },
+        el('span', { class: 'rank-ic', text: r.icon }),
+        el('div', {}, el('strong', { text: r.name }), el('div', { class: 'small muted', text: `${got ? '✓ ' : `${fmt(r.xp)} ★ · `}${perks.join(' · ')}` })),
+      );
+    });
+    this.showSheet([
+      el('h3', { text: justReached ? `🎉 ${justReached.icon} ${justReached.name} !` : `${rankOf(this.eco).icon} ${rankOf(this.eco).name}` }),
+      el('p', {
+        class: 'small muted',
+        text: pr.next ? `Prestige ${fmt(Math.floor(p.xp))} ★ · encore ${fmt(pr.left)} ★ pour ${pr.next.icon} ${pr.next.name}` : `Prestige ${fmt(Math.floor(p.xp))} ★ · rang maximum !`,
+      }),
+      el('div', { class: 'bar' }, bar),
+      el('p', { class: 'small muted', text: `Gagne du prestige : +${XP.sale} ★ par vente, +${XP.happy} ★ par client ravi, +${XP.mission} ★ par mission (les ventes en ton absence comptent pour un quart).` }),
+      ...rows,
     ]);
   }
 
@@ -989,6 +1131,14 @@ export class TycoonPanel {
     const r = Math.round(ss.rep);
     this.stars.textContent = '★'.repeat(r) + '☆'.repeat(5 - r);
     this.repN.textContent = fmt1(ss.rep);
+    // Guide : rayons déjà pleins, l'étape du carton est sans objet
+    if (this.tutoStep === 1 && rayons(this.eco).every((r) => fillOf(this.eco, r) >= 0.999)) this.tutoDone(1);
+    const pr = rankProgress(this.eco);
+    this.rankIcon.textContent = rankOf(this.eco).icon;
+    this.rankFill.style.width = `${Math.round(pr.k * 100)}%`;
+    // Un rang atteint pendant ton absence : on le fête au retour
+    const pg = prestigeOf(this.eco);
+    if (pg.seen < pg.level && !this.editing) this.celebrateRanks(RANKS.slice(pg.seen + 1, pg.level + 1));
     // Rayons : remplissage moyen, et le plus vide (c'est lui qui compte)
     const rs = rayons(this.eco);
     const low = emptiest(this.eco);

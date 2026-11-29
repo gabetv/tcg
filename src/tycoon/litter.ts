@@ -62,13 +62,16 @@ function stain() {
   return stainTex;
 }
 
-let iconMat: THREE.SpriteMaterial | null = null;
-/** Bulle blanche cerclée d'orange avec un balai, pointe vers le bas. */
-function icon() {
-  iconMat ??= new THREE.SpriteMaterial({
+const bubbles = new Map<string, THREE.SpriteMaterial>();
+/** Bulle blanche cerclée de couleur avec un emoji, pointe vers le bas (à toucher). Échelle conseillée 0.66 × 0.76. */
+export function bubbleMat(emoji: string, ring = '#f08a3c') {
+  const k = emoji + ring;
+  let m = bubbles.get(k);
+  if (m) return m;
+  m = new THREE.SpriteMaterial({
     map: canvasTex(128, 148, (ctx) => {
       ctx.fillStyle = '#fff';
-      ctx.strokeStyle = '#f08a3c';
+      ctx.strokeStyle = ring;
       ctx.lineWidth = 8;
       ctx.beginPath();
       ctx.arc(64, 60, 52, 0, Math.PI * 2);
@@ -82,12 +85,13 @@ function icon() {
       ctx.font = '66px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('🧹', 64, 64);
+      ctx.fillText(emoji, 64, 64);
     }),
     depthTest: false,
     transparent: true,
   });
-  return iconMat;
+  bubbles.set(k, m);
+  return m;
 }
 
 const paperMat = new THREE.MeshStandardMaterial({ color: 0xfbf8f2, roughness: 0.9, flatShading: true });
@@ -167,7 +171,7 @@ export function makeLitter(seed: number) {
     spill.position.set(0.12, 0.015, 0.05);
     body.add(spill, cup);
   }
-  const s = new THREE.Sprite(icon());
+  const s = new THREE.Sprite(bubbleMat('🧹'));
   s.position.y = 0.95;
   s.scale.set(0.66, 0.76, 1);
   s.renderOrder = 8;

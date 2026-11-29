@@ -390,3 +390,25 @@ Agents Haiku utilisés : 10 / 10
 - Un même son ne se répète pas plus vite que 0,14 s (ventes en rafale).
 - Menu ☰ : « 🔊 Son : activé / 🔇 Son : coupé » (gardé dans le navigateur, clé `pd-sound`).
 - Vérifié en déclenchant chaque son dans le navigateur ; pas encore écouté sur un vrai téléphone.
+
+## Caisse tenue à la main
+- Sans vendeur, un client ne paie que si ton personnage est arrêté derrière le comptoir (`ShopSim.tillManned`). Sinon il attend : bulle 🛎️ « Il n'y a personne à la caisse ! » à 2,5 s, −0,7 de satisfaction à 10 s et à 22 s.
+- Sonnette 🛎️ au-dessus de la caisse tant qu'un client attend ; la toucher (ou le comptoir) renvoie ton personnage à la caisse.
+- Vendeur embauché (niveau 1 et plus) : il tient la caisse à ta place. Les ventes en ton absence ne changent pas.
+
+## Ouverture des boosters : son et vibration
+- Bruitages : paquet touché, déchirure qui suit le doigt, bande arrachée, paquet qui tombe, cartes qui sortent, retournement, note selon la rareté, montée de suspense avant une rare, accord épique, fanfare légendaire, nouvelle carte.
+- Vibrations (Android) sur le paquet qui cache une rare, la déchirure, le suspense, l'épique et la légendaire. Elles suivent le réglage du son.
+
+## Rang de la boutique (`tycoon/rank.ts`)
+- Six rangs : Petite échoppe → Boutique de quartier (120 ★) → Boutique réputée (450) → Repaire des joueurs (1 200) → Temple des collectionneurs (3 000) → Légende de la ville (7 000).
+- Prestige : +1 par vente, +2 par client ravi, +15 par mission récupérée ; ventes en ton absence pour un quart.
+- Chaque rang : boosters premium + pièces, +6 % de clients et +3 % sur les prix par rang, un décor débloqué (papiers peints Citron, Or royal, Ciel étoilé ; sols Marbre, Damier menthe).
+- Pastille des étoiles : icône du rang et petite barre ; la toucher ouvre la liste des rangs. Passage de rang fêté (son, flash, cadeau), y compris au retour d'une absence.
+
+## Musique (`audio/music.ts`)
+- Boucle douce composée en direct (boîte à musique, basse, nappe ; fa majeur, 76 bpm). Menu ☰ : « 🎵 Musique ». Coupée aussi avec le son.
+
+## Premier lancement guidé
+- Nouveaux joueurs seulement (`economy.tuto`) : 1) toucher un rayon, 2) ouvrir un carton, 3) la caisse et une vente, 4) ramasser un papier (un papier tombe exprès), puis où aller ensuite. Chaque étape se valide toute seule ; bouton « Passer ».
+- Vérifié dans le navigateur sur une sauvegarde neuve ; pas encore essayé sur un vrai téléphone, sons non écoutés.

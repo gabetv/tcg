@@ -10,7 +10,7 @@ import { kitPart, paint } from '../scene/models';
 export function floorTexture(w: number, d: number, floor: number) {
   const px = 96;
   const [a, b] = FLOORS[floor % FLOORS.length].colors;
-  const checker = floor % FLOORS.length === 2;
+  const checker = !!FLOORS[floor % FLOORS.length].checker;
   let seed = 1234 + floor * 97;
   const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
   const tex = canvasTex(w * px, d * px, (ctx) => {
