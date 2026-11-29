@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { economyFromJSON, incomePerSecond, newEconomy } from '../game/economy';
 import { mulberry32 } from '../game/rng';
 import { Grid } from './grid';
-import { PRODUCTS, SALES, accrueSales, buyChanceAt, fillAll, fillAllCost, fillRayon, noteVisit, popularity, rayonCap, rayons, salesOf, sellOne, setProduct, setRayonPrice, takeStock, unitCost, unitPrice } from './sales';
+import { PRODUCTS, SALES, accrueSales, productLocked, buyChanceAt, fillAll, fillAllCost, fillRayon, noteVisit, popularity, rayonCap, rayons, salesOf, sellOne, setProduct, setRayonPrice, takeStock, unitCost, unitPrice } from './sales';
 import { SIM, ShopSim, defaultMap } from './sim';
 
 describe('grille', () => {
@@ -220,6 +220,25 @@ describe('ventes', () => {
     expect(r.stock).toBe(0);
     expect(unitPrice(s, 0, r) / booster).toBeCloseTo(PRODUCTS.coffret.price, 5);
     expect(rayonCap(s, r)).toBeLessThan(rayonCap(s, rayons(s)[1]));
+  });
+
+  it('bundles et peluches se débloquent avec le rang ; les goodies survivent à la sauvegarde', () => {
+    const s = newEconomy(0);
+    fillTo(s, 1);
+    const r = rayons(s)[0];
+    expect(productLocked(s, 'classeur')).toBe(false);
+    expect(productLocked(s, 'bundle')).toBe(true);
+    expect(setProduct(s, 0, r, 'bundle')).toBe(0);
+    expect(r.product ?? 'booster').toBe('booster');
+    s.prestige = { xp: 450, level: 2, seen: 2 };
+    setProduct(s, 0, r, 'peluche');
+    expect(r.product).toBe('peluche');
+    setProduct(s, 0, rayons(s)[1], 'bundle');
+    // Revenu par visite (prix × envie) du même ordre qu'un booster : aucun produit n'écrase les autres
+    for (const p of Object.values(PRODUCTS)) expect(p.price * p.demand).toBeGreaterThan(0.6), expect(p.price * p.demand).toBeLessThan(1.2);
+    const back = economyFromJSON(JSON.parse(JSON.stringify(s)), 0);
+    expect(rayons(back)[0].product).toBe('peluche');
+    expect(rayons(back)[1].product).toBe('bundle');
   });
 
   it('une visite déplace la réputation, bornée entre 1 et 5', () => {

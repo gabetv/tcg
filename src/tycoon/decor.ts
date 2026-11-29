@@ -1,6 +1,7 @@
 // Habillage de la boutique de gestion (V3 phase 5) : sols, murs, enseigne, comptoir et meubles
 // dans le style « Poche douce » (bois veiné, marbre pastel, or, verre) du kit partagé.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLOORS, WALLS, type GridItem } from '../game/economy';
 import { canvasTex, glassBox, rbox, shopKit } from '../scene/shopKit';
 import { footprint } from './layout';
@@ -282,7 +283,28 @@ function addRegister(g: THREE.Group, cells: number, k: ReturnType<typeof shopKit
 
 /** Sachets de boosters : couleurs foil du paquet « Poche douce ». */
 const PACK_COLORS = [0x8fd6bb, 0xffad96, 0xb9a8ff, 0xffd36b, 0x8fc1ef];
-const packGeo = new THREE.BoxGeometry(0.17, 0.24, 0.035);
+/** Sachet bombé : gonflé au milieu, sertis plats en haut et en bas (comme le paquet qu'on ouvre). */
+function pillowGeo(w: number, h: number, d: number) {
+  const SEG = 12;
+  const g = new THREE.BoxGeometry(w, h, d, SEG, 16, 1);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const nx = p.getX(i) / (w / 2);
+    const ny = p.getY(i) / (h / 2);
+    const crimp = Math.abs(ny) > 0.8;
+    const k = crimp ? 0.08 : Math.sqrt(Math.max(0, 1 - nx ** 4)) * Math.sqrt(Math.max(0, 1 - (Math.abs(ny) / 0.8) ** 6));
+    p.setZ(i, p.getZ(i) * Math.max(0.08, k));
+    if (crimp) p.setX(i, p.getX(i) * 1.05); // le serti dépasse un peu
+    // Bord du serti cranté en zigzag
+    if (Math.abs(ny) > 0.999) {
+      const col = Math.round(((nx + 1) / 2) * SEG);
+      if (col % 2) p.setY(i, p.getY(i) - Math.sign(ny) * 0.016);
+    }
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const packGeo = pillowGeo(0.2, 0.29, 0.075);
 /** Face d'un sachet : dégradé foil, bords sertis, médaillon crème avec la mascotte, reflet en biais. */
 function packArt(color: number) {
   const W = 64;
@@ -311,11 +333,19 @@ function packArt(color: number) {
   ctx.fillRect(8, 16, W - 16, 9);
   ctx.fillStyle = '#7a52a0';
   ctx.fillRect(14, 19, W - 28, 3);
-  // Médaillon et mascotte (une boule crème à feuille verte)
+  // Grande étoile blanche (se lit de loin), puis la mascotte (une boule crème à feuille verte)
   ctx.fillStyle = '#fff8ef';
+  ctx.strokeStyle = css(-0.35);
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(W / 2, 52, 17, 0, Math.PI * 2);
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 11 : 26;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    ctx.lineTo(W / 2 + Math.cos(a) * r, 53 + Math.sin(a) * r);
+  }
+  ctx.closePath();
   ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = '#f6e2d6';
   ctx.beginPath();
   ctx.ellipse(W / 2, 56, 10, 9, 0, 0, Math.PI * 2);
@@ -400,6 +430,188 @@ function etuisArt(color: string) {
   return t;
 }
 
+/** Boîte de bundle : carton rose et violet, fenêtre qui montre les sachets en éventail, pastille « carte promo ». */
+function bundleArt() {
+  const W = 128;
+  const H = 96;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#f08fb0');
+  g.addColorStop(1, '#7a52a0');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // Fenêtre et sachets en éventail
+  ctx.fillStyle = '#fff4fa';
+  ctx.beginPath();
+  ctx.roundRect(10, 22, 78, 62, 8);
+  ctx.fill();
+  ['#8fd6bb', '#ffad96', '#b9a8ff', '#ffd36b', '#8fc1ef'].forEach((col, i) => {
+    ctx.save();
+    ctx.translate(49, 92);
+    ctx.rotate((i - 2) * 0.22);
+    ctx.fillStyle = col;
+    ctx.fillRect(-9, -62, 18, 48);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillRect(-9, -62, 18, 4);
+    ctx.fillRect(-5, -50, 3, 30);
+    ctx.restore();
+  });
+  // Reflet sur la fenêtre
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(14, 26);
+  ctx.lineTo(40, 26);
+  ctx.lineTo(18, 80);
+  ctx.lineTo(14, 80);
+  ctx.fill();
+  ctx.fillStyle = '#fff8ef';
+  ctx.font = 'bold 15px system-ui, sans-serif';
+  ctx.fillText('BUNDLE', 10, 16);
+  // Liseré clair : la boîte se détache du rayon
+  ctx.strokeStyle = '#fff4fa';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, W - 4, H - 4);
+  // Pastille dorée « carte promo »
+  ctx.fillStyle = '#f6c24a';
+  ctx.beginPath();
+  ctx.arc(108, 46, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#7a52a0';
+  ctx.font = 'bold 9px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('+1', 108, 44);
+  ctx.fillText('PROMO', 108, 54);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Classeur : couverture de couleur, pochettes de cartes en relief, étiquette crème. */
+function classeurArt(color: string) {
+  const W = 64;
+  const H = 88;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.fillRect(0, 0, 7, H);
+  for (let r = 0; r < 3; r++)
+    for (let k = 0; k < 2; k++) {
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.beginPath();
+      ctx.roundRect(14 + k * 23, 18 + r * 22, 18, 18, 3);
+      ctx.fill();
+    }
+  ctx.fillStyle = '#fff8ef';
+  ctx.beginPath();
+  ctx.roundRect(14, 5, 41, 9, 3);
+  ctx.fill();
+  ctx.fillStyle = '#f6c24a';
+  ctx.beginPath();
+  ctx.arc(34, 80, 4, 0, Math.PI * 2);
+  ctx.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Peluche de la mascotte : boule crème, visage brodé (devant et derrière), feuille sur la tête, deux petons. */
+function plushLook(): { geo: THREE.BufferGeometry; mats: THREE.Material[][] } {
+  const W = 256;
+  const H = 128;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  // Grosse tête au visage brodé, petit corps assis, deux bras, deux petons, une pousse à deux feuilles ;
+  // quatre couleurs pastel (sinon on croirait des œufs)
+  const face = (fill: string) => {
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, 0, W, H);
+    // Visage en u = 0,25 (devant, +z) et u = 0,75 (derrière) : il se voit des deux côtés du rayon
+    for (const u of [0.25, 0.75]) {
+      const x = u * W;
+      ctx.fillStyle = '#fff8ef';
+      ctx.beginPath();
+      ctx.ellipse(x, 72, 30, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3a2947';
+      for (const dx of [-14, 14]) {
+        ctx.beginPath();
+        ctx.ellipse(x + dx, 66, 6, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffffff';
+      for (const dx of [-12, 16]) {
+        ctx.beginPath();
+        ctx.arc(x + dx, 63, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ff7f9c';
+      for (const dx of [-25, 25]) {
+        ctx.beginPath();
+        ctx.ellipse(x + dx, 78, 7, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#3a2947';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, 76, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    // On redessine le canevas pour la couleur suivante : la texture garde une copie
+    const img = document.createElement('canvas');
+    img.width = W;
+    img.height = H;
+    img.getContext('2d')!.drawImage(c, 0, 0);
+    t.image = img;
+    return t;
+  };
+  const head = new THREE.SphereGeometry(0.082, 24, 16);
+  head.translate(0, 0.035, 0);
+  const body = new THREE.SphereGeometry(0.06, 16, 12);
+  body.scale(1, 0.85, 0.9);
+  body.translate(0, -0.065, 0);
+  const arms = [-1, 1].map((s) => {
+    const a = new THREE.SphereGeometry(0.026, 10, 8);
+    a.scale(1, 1.3, 1);
+    a.rotateZ(s * 0.6);
+    a.translate(s * 0.062, -0.055, 0.015);
+    return a;
+  });
+  const feet = [-1, 1].map((s) => {
+    const f = new THREE.SphereGeometry(0.028, 10, 8);
+    f.scale(1, 0.7, 1.3);
+    f.translate(s * 0.035, -0.115, 0.03);
+    return f;
+  });
+  const leaves = [-1, 1].map((s) => {
+    const l = new THREE.SphereGeometry(0.04, 10, 8);
+    l.scale(1.6, 0.4, 0.85);
+    l.rotateZ(s * 0.55);
+    l.translate(s * 0.036, 0.135, 0);
+    return l;
+  });
+  const geo = mergeGeometries([head, body, ...arms, ...feet, ...leaves], true)!;
+  const leafM = new THREE.MeshStandardMaterial({ color: 0x5fbf78, roughness: 0.8 });
+  const feetM = new THREE.MeshStandardMaterial({ color: 0xfff1e3, roughness: 0.95 });
+  const mats = ['#f7a8c0', '#9fdcc4', '#c8b6f2', '#ffc49a'].map((col) => {
+    const headM = new THREE.MeshStandardMaterial({ map: face(col), roughness: 0.95 });
+    const bodyM = new THREE.MeshStandardMaterial({ color: col, roughness: 0.95 });
+    return [headM, bodyM, bodyM, bodyM, feetM, feetM, leafM, leafM];
+  });
+  return { geo, mats };
+}
+
 interface Look {
   geo: THREE.BufferGeometry;
   mats: THREE.Material[][];
@@ -418,14 +630,25 @@ function productLook(p: NonNullable<GridItem['product']>): Look {
     const fm = new THREE.MeshStandardMaterial({ map, roughness: 0.35, metalness: metal });
     return [sm, sm, sm, sm, fm, fm];
   };
-  if (p === 'coffret') {
+  if (p === 'bundle') {
+    const side = new THREE.MeshStandardMaterial({ color: 0xc46aa6, roughness: 0.45 });
+    const face = new THREE.MeshStandardMaterial({ map: bundleArt(), roughness: 0.4 });
+    const top = new THREE.MeshStandardMaterial({ color: 0xf6c24a, roughness: 0.35, metalness: 0.3 });
+    l = { geo: new THREE.BoxGeometry(0.34, 0.25, 0.12), mats: [[side, side, top, side, face, face]], step: 0.4, h: 0.25, inset: 0.06, tilt: 0 };
+  } else if (p === 'classeur') {
+    const cols = ['#5a8fd0', '#e2574c', '#6fc2a6', '#7a52a0'];
+    l = { geo: new THREE.BoxGeometry(0.19, 0.26, 0.055), mats: cols.map((c) => faced(classeurArt(c), new THREE.Color(c).getHex(), 0)), step: 0.23, h: 0.26, inset: 0.04, tilt: -0.06 };
+  } else if (p === 'peluche') {
+    const pl = plushLook();
+    l = { geo: pl.geo, mats: pl.mats, step: 0.22, h: 0.28, inset: 0.05, tilt: 0 };
+  } else if (p === 'coffret') {
     const cols = ['#8a63c9', '#c96398', '#5a8fd0'];
     l = { geo: new THREE.BoxGeometry(0.3, 0.22, 0.14), mats: cols.map((c) => faced(coffretArt(c), new THREE.Color(c).getHex(), 0.1)), step: 0.36, h: 0.22, inset: 0.06, tilt: 0 };
   } else if (p === 'etuis') {
     const cols = ['#ff8fa8', '#7fc4ff', '#8fd6bb', '#ffd36b', '#b9a8ff'];
     l = { geo: new THREE.BoxGeometry(0.1, 0.15, 0.025), mats: cols.map((c) => faced(etuisArt(c), new THREE.Color(c).getHex(), 0)), step: 0.14, h: 0.15, inset: 0.05, tilt: -0.08 };
   } else {
-    l = { geo: packGeo, mats: packMats, step: 0.2, h: 0.24, inset: 0.04, tilt: -0.12 };
+    l = { geo: packGeo, mats: packMats, step: 0.23, h: 0.29, inset: 0.04, tilt: -0.12 };
   }
   looks.set(p, l);
   return l;

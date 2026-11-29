@@ -613,3 +613,7 @@ button.tb-grow-btn {
 .rank-row.locked {
   opacity: 0.42;
 }
+.tb-prod.locked {
+  opacity: 0.55;
+  filter: grayscale(0.5);
+}

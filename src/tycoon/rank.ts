@@ -16,8 +16,8 @@ export interface RankDef {
 
 export const RANKS: RankDef[] = [
   { name: 'Petite échoppe', icon: '🏠', xp: 0, reward: { premium: 0, coins: 0 }, unlock: '' },
-  { name: 'Boutique de quartier', icon: '🏪', xp: 120, reward: { premium: 1, coins: 20000 }, unlock: 'papier peint Citron' },
-  { name: 'Boutique réputée', icon: '⭐', xp: 450, reward: { premium: 1, coins: 60000 }, unlock: 'sol Marbre' },
+  { name: 'Boutique de quartier', icon: '🏪', xp: 120, reward: { premium: 1, coins: 20000 }, unlock: 'papier peint Citron, bundles 📦' },
+  { name: 'Boutique réputée', icon: '⭐', xp: 450, reward: { premium: 1, coins: 60000 }, unlock: 'sol Marbre, peluches 🧸' },
   { name: 'Repaire des joueurs', icon: '🎮', xp: 1200, reward: { premium: 2, coins: 150000 }, unlock: 'papier peint Or royal' },
   { name: 'Temple des collectionneurs', icon: '🏛️', xp: 3000, reward: { premium: 2, coins: 400000 }, unlock: 'sol Damier menthe' },
   { name: 'Légende de la ville', icon: '👑', xp: 7000, reward: { premium: 3, coins: 1000000 }, unlock: 'papier peint Ciel étoilé' },

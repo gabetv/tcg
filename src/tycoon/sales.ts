@@ -47,13 +47,19 @@ export const SALES = {
 /**
  * Produits d'un rayon. `price` : prix conseillé (× booster) ; `demand` : envie d'acheter ;
  * `units` : articles par rayon (× boosters) ; `sat` : satisfaction en plus à l'achat.
- * Revenu par visite ≈ price × demand : booster 1, coffret ~1,1, protège-cartes ~0,65 (mais clients ravis).
+ * Revenu par visite ≈ price × demand : booster 1, coffret ~1,1, protège-cartes ~0,65 (mais clients ravis),
+ * bundle ~1,15, peluche ~0,95 (clients ravis), classeur ~1,05. `rank` : rang de la boutique demandé.
  */
-export const PRODUCTS: Record<ProductId, { label: string; icon: string; price: number; demand: number; units: number; sat: number; desc: string }> = {
+export const PRODUCTS: Record<ProductId, { label: string; icon: string; price: number; demand: number; units: number; sat: number; desc: string; rank?: number }> = {
   booster: { label: 'Boosters', icon: '🎴', price: 1, demand: 1, units: 1, sat: 0, desc: 'Le classique : un bon équilibre.' },
   coffret: { label: 'Coffrets', icon: '🎁', price: 3, demand: 0.36, units: 0.5, sat: 0.3, desc: '3× plus chers, moins d’acheteurs : le rayon tient bien plus longtemps.' },
   etuis: { label: 'Protège-cartes', icon: '🛡️', price: 0.5, demand: 1.3, units: 1.2, sat: 0.4, desc: 'Petit prix, beaucoup d’acheteurs, clients ravis… mais il se vide vite.' },
+  classeur: { label: 'Classeurs', icon: '📒', price: 1.5, demand: 0.7, units: 0.7, sat: 0.2, desc: 'Le rangement des collectionneurs : un peu plus cher qu’un booster, ils partent bien.' },
+  bundle: { label: 'Bundles', icon: '📦', price: 6, demand: 0.19, units: 0.3, sat: 0.25, desc: '6 boosters et une carte promo dans une belle boîte : très cher, peu d’acheteurs, le rayon dure des heures.', rank: 1 },
+  peluche: { label: 'Peluches', icon: '🧸', price: 2, demand: 0.48, units: 0.6, sat: 0.7, desc: 'La mascotte en peluche : les clients repartent ravis (la réputation grimpe).', rank: 2 },
 };
+/** Un produit encore verrouillé (rang de la boutique trop bas) ? */
+export const productLocked = (s: EconomyState, p: ProductId) => (PRODUCTS[p].rank ?? 0) > (s.prestige?.level ?? 0);
 export const PRODUCT_IDS = Object.keys(PRODUCTS) as ProductId[];
 
 export interface SalesState {
@@ -169,7 +175,7 @@ export function fillAll(s: EconomyState, owned: number) {
 
 /** Change le produit d'un rayon : ce qui restait est repris au prix d'achat. */
 export function setProduct(s: EconomyState, owned: number, it: GridItem, p: ProductId) {
-  if ((it.product ?? 'booster') === p) return 0;
+  if ((it.product ?? 'booster') === p || productLocked(s, p)) return 0;
   const refund = Math.floor((it.stock ?? 0) * unitCost(s, owned, it));
   s.coins += refund;
   it.product = p;

@@ -119,7 +119,7 @@ export interface GridItem {
 export type MissionKind = 'sell' | 'serve' | 'carton' | 'clean' | 'happy' | 'open' | 'coffret' | 'etuis' | 'rep';
 
 /** Ce qu'un rayon peut vendre. */
-export type ProductId = 'booster' | 'coffret' | 'etuis';
+export type ProductId = 'booster' | 'coffret' | 'etuis' | 'bundle' | 'peluche' | 'classeur';
 
 export interface GridLayout {
   w: number;
@@ -368,7 +368,7 @@ export function economyFromJSON(data: unknown, now: number): EconomyState {
           paid: num(it.paid, 0),
           ...(it.kind === 'rayon'
             ? {
-                product: (['booster', 'coffret', 'etuis'].includes(String(it.product)) ? it.product : 'booster') as ProductId,
+                product: (['booster', 'coffret', 'etuis', 'bundle', 'peluche', 'classeur'].includes(String(it.product)) ? it.product : 'booster') as ProductId,
                 ...(it.price !== undefined ? { price: Math.min(2, Math.max(0.6, num(it.price, 1))) } : {}),
                 ...(it.stock !== undefined ? { stock: Math.max(0, Math.floor(num(it.stock, 0))) } : {}),
               }

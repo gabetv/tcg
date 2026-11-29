@@ -39,6 +39,7 @@ import {
 import {
   PRODUCTS,
   PRODUCT_IDS,
+  productLocked,
   SALES,
   advisedPrice,
   autoRestock,
@@ -294,7 +295,7 @@ export class TycoonPanel {
       this.say('🃏 Un collectionneur (couronne dorée) veut te parler : touche-le !', 7000);
     },
     taskDone: (task, ok) => this.taskDone(task, ok),
-    productColor: (id) => ({ booster: 0xf29bb4, coffret: 0x8a63c9, etuis: 0x7fc4ff })[rayons(this.eco).find((r) => r.id === id)?.product ?? 'booster'],
+    productColor: (id) => ({ booster: 0xf29bb4, coffret: 0x8a63c9, etuis: 0x7fc4ff, bundle: 0xd65a8a, peluche: 0xf6e2d6, classeur: 0x5a8fd0 })[rayons(this.eco).find((r) => r.id === id)?.product ?? 'booster'],
     littered: () => {
       // Les premières fois, on explique ce que c'est et quoi faire
       if (this.litterHints >= 2 || performance.now() < this.importantUntil) return;
@@ -546,9 +547,10 @@ export class TycoonPanel {
         el(
           'button',
           {
-            class: `tb-prod${(it.product ?? 'booster') === pid ? ' on' : ''}`,
+            class: `tb-prod${(it.product ?? 'booster') === pid ? ' on' : ''}${productLocked(this.eco, pid) ? ' locked' : ''}`,
             onClick: () => {
               if ((it.product ?? 'booster') === pid) return;
+              if (productLocked(this.eco, pid)) return this.say(`🔒 ${PRODUCTS[pid].label} : il faut le rang « ${RANKS[PRODUCTS[pid].rank!].name} » (touche les étoiles pour voir ton rang)`);
               const back = setProduct(this.eco, this.owned, it, pid);
               this.say(`${PRODUCTS[pid].icon} Rayon ${num} : ${PRODUCTS[pid].label}${back ? ` · le reste est repris +🪙 ${fmt(back)}` : ''} — ouvre un carton pour le garnir`);
               this.scene?.setLayout(this.grid);
@@ -556,7 +558,7 @@ export class TycoonPanel {
               this.openRayon(id);
             },
           },
-          el('span', { class: 'tb-prod-ico', text: PRODUCTS[pid].icon }),
+          el('span', { class: 'tb-prod-ico', text: productLocked(this.eco, pid) ? '🔒' : PRODUCTS[pid].icon }),
           el('span', { text: PRODUCTS[pid].label }),
         ),
       ),

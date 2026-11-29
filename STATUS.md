@@ -439,3 +439,16 @@ Restent ouverts : mains peu lisibles.
 - Stries qui partent de l'épi et tournent un peu, pointes arrondies au bord, frange en mèches effilées
 - Silhouettes exagérées pour se lire sur téléphone : carré large aux oreilles, chignon torsadé haut, queue de cheval en trois mèches qui dépasse, pics plus nombreux, boucles de tailles variées (aucune devant le visage)
 - Critique : calottes lisses **corrigé** ; restait « carré, chignon et queue se confondent » → volumes exagérés, **vérifié sur la planche et en jeu, pas revu par un critique** (plafond de 2 tours). Reste mineur : teinte unie des cheveux
+
+### Boosters en rayon, bundles et goodies
+- **Sachets de boosters bombés** en rayon, plus grands : gonflés au milieu, sertis crantés en zigzag en haut et en bas, grande étoile blanche sur la face
+- **3 nouveaux produits** pour les rayons (`PRODUCTS`, `src/tycoon/sales.ts`), revenu par visite du même ordre qu'un booster (test) :
+  - 📒 **Classeurs** (dès le début) : 1,5× le prix d'un booster, ils partent bien
+  - 📦 **Bundles** (rang « Boutique de quartier ») : boîte rose et violette, fenêtre sur 5 sachets en éventail, pastille dorée « +1 promo » ; 6× le prix, peu d'acheteurs, le rayon dure des heures
+  - 🧸 **Peluches de la mascotte** (rang « Boutique réputée ») : assise, grosse tête au visage brodé, bras, petons, pousse à deux feuilles, en rose, menthe, lilas ou pêche ; clients ravis (+0,7 de satisfaction)
+- Produit verrouillé : 🔒 grisé dans la fiche du rayon, avec le rang demandé ; les rangs annoncent « bundles 📦 » et « peluches 🧸 »
+- 103 tests (1 nouveau : verrouillage par rang, équilibre des revenus, sauvegarde)
+| Tour | Critique | Défaut | Correction |
+|---|---|---|---|
+| 1 | Sonnet : **non** | peluches lues comme des œufs ; sachets confondus avec des livres ; classeurs façon livres ; fenêtre du bundle peu lisible | mascotte assise en 4 couleurs ; sachets plus grands, sertis crantés, étoile ; liseré clair sur les bundles — **vérifié par capture, pas revu par un critique** (plafond de 2 tours). Restent mineurs : classeurs (anneaux non visibles) |
+
