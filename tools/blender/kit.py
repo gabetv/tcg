@@ -138,71 +138,121 @@ HEAD_R = 0.18
 
 
 def hair_cap(bm, front_z, back_z, r=0.197):
-    sphere(bm, r, 32, 18)
+    sphere(bm, r, 56, 30)
     # Ouverture du visage (devant = −Y) et bas de la nuque
     cut(bm, lambda c: (c.z > front_z) if c.y < -0.03 else (c.z > back_z))
 
 
-def fringe(bm, z, n=7, spread=0.13):
-    """Mèches de frange : des gouttes posées sur le bord du front."""
+def strands(bm, front_z, back_z, n=16, depth=0.016, twist=1.2, tips=0.035):
+    """Mèches : le crâne se creuse en stries qui partent de l'épi (sommet, un peu en arrière) et
+    tournent légèrement ; au bord, chaque mèche finit en pointe arrondie."""
+    crown = Vector((0.0, 0.05, 0.19))
+    for v in bm.verts:
+        c = v.co.copy()
+        r = c.length
+        if r < 1e-6:
+            continue
+        # Angle autour de l'épi, et distance à l'épi (0 au sommet → 1 au bord)
+        d = c - crown
+        phi = math.atan2(d.x, -d.y)
+        far = min(1.0, d.length / 0.3)
+        s = abs(math.sin(n / 2 * phi + twist * far))
+        ridge = s ** 0.7 - 0.55
+        v.co = c.normalized() * (r + depth * ridge * (0.25 + far))
+        # Pointes au bord : on descend le milieu de chaque mèche
+        hem = front_z if c.y < -0.03 else back_z
+        k = max(0.0, 1 - (c.z - hem) / 0.05)
+        if k > 0:
+            t = (tips * 0.12 if c.y < -0.08 else tips) * k * (s ** 2.5)
+            v.co.z -= t
+
+
+def fringe(bm, z, n=5, spread=0.12):
+    """Frange : des mèches effilées qui partent du front et se recourbent sur le côté."""
     for i in range(n):
         x = -spread + 2 * spread * i / (n - 1)
-        y = -math.sqrt(max(0.0, 0.196 ** 2 - x ** 2 - z ** 2))
-        m = T(x, y + 0.006, z - 0.012) @ R('Z', math.degrees(math.atan2(x, -y))) @ R('X', 12) @ S(0.032, 0.022, 0.05)
-        sphere(bm, 1, 12, 8, m)
+        y = -math.sqrt(max(0.0, 0.198 ** 2 - x ** 2 - z ** 2))
+        side = (i - (n - 1) / 2) / ((n - 1) / 2)
+        length = 0.07 - 0.015 * abs(side)
+        m = (
+            T(x, y - 0.004, z + 0.01)
+            @ R('Z', math.degrees(math.atan2(x, -y)))
+            @ R('X', 180 - 14)
+            @ R('Y', 18 + 10 * side)
+            @ T(0, 0, length / 2)
+            @ S(1.0, 0.55, 1.0)
+        )
+        cone(bm, 0.038, 0.014, length, 12, m)
 
 
-def hair(name, extra=None, front_z=0.05, back_z=-0.12, bob=0.0, bangs=True):
+def hair(name, extra=None, front_z=0.05, back_z=-0.12, bob=0.0, bangs=True, n=16, tips=0.035):
     bm = bmesh.new()
     hair_cap(bm, front_z, back_z)
-    if bangs:
-        fringe(bm, front_z + 0.005)
+    strands(bm, front_z, back_z, n=n, tips=tips)
     if bob:
         for v in bm.verts:
             if v.co.z < 0.02:
                 v.co.x *= 1 + bob * (0.02 - v.co.z) / 0.15
                 v.co.y *= 1 + bob * 0.5 * (0.02 - v.co.z) / 0.15
-    if extra:
-        extra(bm)
     o = new_obj(name, bm, hairm)
     solidify(o, 0.018)
+    # Frange et volumes à part (formes fermées, sans épaisseur ajoutée)
+    if bangs or extra:
+        bm2 = bmesh.new()
+        if bangs:
+            fringe(bm2, front_z + 0.005)
+        if extra:
+            extra(bm2)
+        new_obj(name + '_locks', bm2, hairm, parent=o)
     return o
 
 
-hair('hair_bob', front_z=0.04, back_z=-0.15, bob=0.35)
-hair('hair_bun', lambda bm: sphere(bm, 0.085, 20, 12, T(0, 0.12, 0.15)), front_z=0.07, back_z=-0.08)
+hair('hair_bob', front_z=0.04, back_z=-0.21, bob=0.62, n=18, tips=0.05)
+
+
+def bun(bm):
+    # Chignon torsadé : trois boudins en spirale autour d'un cœur
+    sphere(bm, 0.095, 20, 12, T(0, 0.1, 0.22))
+    for k in range(3):
+        m = T(0, 0.1, 0.22) @ R('Y', 35) @ R('Z', k * 120) @ T(0.06, 0, 0) @ R('X', 20) @ S(0.06, 0.08, 0.055)
+        sphere(bm, 1, 14, 10, m)
+
+
+hair('hair_bun', bun, front_z=0.07, back_z=-0.08, n=20, tips=0.02)
 
 
 def spikes(bm):
-    for i, (a, t) in enumerate([(0, 20), (72, 28), (144, 24), (216, 30), (288, 22), (36, 5)]):
-        m = R('Z', a) @ R('X', t) @ T(0, 0, 0.2) @ T(0, 0, 0.04)
-        cone(bm, 0.055, 0.0, 0.11, 10, m)
+    for i, (a, t, h) in enumerate([(0, 20, 0.12), (60, 30, 0.1), (120, 26, 0.11), (180, 32, 0.12), (240, 28, 0.1), (300, 24, 0.11), (30, 6, 0.13), (200, 12, 0.11)]):
+        m = R('Z', a) @ R('X', t) @ T(0, 0, 0.19) @ T(0, 0, h / 2 - 0.01) @ S(1, 0.7, 1)
+        cone(bm, 0.05, 0.004, h, 10, m)
 
 
-hair('hair_spiky', spikes, front_z=0.08, back_z=-0.1, bangs=False)
+hair('hair_spiky', spikes, front_z=0.08, back_z=-0.1, bangs=False, n=12, tips=0.03)
 
 
 def pony(bm):
-    sphere(bm, 1, 20, 12, T(0, 0.21, -0.03) @ R('X', 25) @ S(0.065, 0.065, 0.15))
-    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=14, radius1=0.05, radius2=0.05, depth=0.03)
+    # Queue de cheval : trois mèches qui s'écartent un peu, et un élastique
+    for k, (dx, ang, L) in enumerate([(0.0, 38, 0.27), (-0.026, 46, 0.22), (0.026, 30, 0.24)]):
+        m = T(dx, 0.215, 0.0) @ R('X', ang) @ R('Y', dx * 400) @ T(0, 0, -L / 2) @ S(0.05, 0.05, L / 2)
+        sphere(bm, 1, 14, 10, m)
+    band = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=16, radius1=0.045, radius2=0.045, depth=0.025)
+    bmesh.ops.transform(bm, matrix=T(0, 0.205, 0.0) @ R('X', 22), verts=band['verts'])
 
 
-def pony_band(bm):
-    pony(bm)
-
-
-hair('hair_pony', pony_band, front_z=0.06, back_z=-0.06)
+hair('hair_pony', pony, front_z=0.06, back_z=-0.06, n=18, tips=0.02)
 
 
 def curls(bm):
-    for i in range(16):
+    # Des boucles de tailles variées, plus serrées sur le dessus
+    for i in range(26):
         a = i * 137.5
-        t = 20 + (i % 4) * 18
-        m = R('Z', a) @ R('X', t) @ T(0, 0, 0.19)
-        sphere(bm, 0.062, 12, 8, m)
+        t = 6 + (i % 5) * 12
+        r = 0.05 + 0.018 * ((i * 7) % 3) / 2
+        m = R('Z', a) @ R('X', t) @ T(0, 0, 0.185)
+        sphere(bm, r, 12, 8, m)
 
 
-hair('hair_curly', curls, front_z=0.09, back_z=-0.05, bangs=False)
+hair('hair_curly', curls, front_z=0.09, back_z=-0.05, bangs=False, n=10, tips=0.01)
 
 # Casquette (personnel, toi) : calotte, visière courbée, bouton ; origine = centre de la tête
 bm = bmesh.new()

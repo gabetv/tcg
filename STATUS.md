@@ -433,5 +433,9 @@ Agents Haiku utilisés : 10 / 10
 | 1 | Sonnet : **non** (après un peu meilleur qu'avant) | matières plates « CG » ; petits yeux, collectionneur renfrogné ; mains et pieds peu lisibles ; cheveux lisses | lumière de contour, yeux + reflets, sourcils doux, baskets de couleur |
 | 2 | Sonnet : **non** (yeux corrigés, matières encore plates) | pas de reflet ni de dégradé | fini satiné + dégradé de hauteur — **vérifié par capture, pas revu par un critique** (plafond de 2 tours) |
 
-Restent ouverts : coiffures sans mèches (à refaire dans Blender, `tools/blender/kit.py`), mains peu lisibles.
+Restent ouverts : mains peu lisibles.
 
+### Coiffures à mèches (Blender, `tools/blender/kit.py`)
+- Stries qui partent de l'épi et tournent un peu, pointes arrondies au bord, frange en mèches effilées
+- Silhouettes exagérées pour se lire sur téléphone : carré large aux oreilles, chignon torsadé haut, queue de cheval en trois mèches qui dépasse, pics plus nombreux, boucles de tailles variées (aucune devant le visage)
+- Critique : calottes lisses **corrigé** ; restait « carré, chignon et queue se confondent » → volumes exagérés, **vérifié sur la planche et en jeu, pas revu par un critique** (plafond de 2 tours). Reste mineur : teinte unie des cheveux
