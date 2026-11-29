@@ -12,6 +12,7 @@ import { ArenaScene } from './scene/ArenaScene';
 import { TycoonScene } from './tycoon/TycoonScene';
 import { SET_SIZE } from './config';
 import { createStage } from './scene/stage';
+import { loadKit } from './scene/models';
 
 const stage = createStage(document.getElementById('app')!);
 
@@ -27,7 +28,7 @@ function loadImage(src: string) {
 async function start() {
   await Promise.all(['400', '600', '700'].map((w) => document.fonts.load(`${w} 40px Fredoka`)));
   const arts = [...new Set(CATALOG.map((c) => c.art).filter((a): a is string => !!a))];
-  const images = new Map(await Promise.all(arts.map(async (src) => [src, await loadImage(src)] as const)));
+  const [images] = await Promise.all([new Map(await Promise.all(arts.map(async (src) => [src, await loadImage(src)] as const))), loadKit()]);
 
   // ?seed=123 rend les boosters reproductibles (tests, captures pour les critiques)
   const seedParam = Number(new URLSearchParams(location.search).get('seed'));

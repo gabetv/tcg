@@ -335,6 +335,14 @@ Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 ut
 - L'étiquette montre la tâche en cours et ce qui attend (🧹 📦 🪙 👣 +N) ; les missions comptent ses actions
 - 2 tests (enchaînement papier puis carton, retour à la caisse) ; 96 tests en tout
 
+### Modèles faits dans Blender ✅ (sans critique)
+- `tools/blender/kit.py` fabrique le kit par script (Blender 5.2, sans interface) et l'exporte en `public/models/kit.glb` (640 Ko). Reconstruction :
+  `"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python tools/blender/kit.py -- public/models/kit.glb [aperçu.png]`
+- **Personnages** : torse en haricot, 5 coiffures (carré à frange, chignon, épis, queue de cheval, boucles), casquette à visière (personnel, toi), baskets à semelle claire, couronne à pointes et gemme (collectionneur). Chaque pièce a son origine au point d'ancrage du jeu : l'animation ne change pas
+- **Boutique** : 2 plantes (grandes feuilles ; buisson fleuri), caisse enregistreuse (socle, tiroir, clavier, écran, rouleau de ticket)
+- `src/scene/models.ts` charge le kit au démarrage (8 s au plus) ; interrupteur `CONFIG.models` ; sans le fichier, les formes simples reviennent
+- Planche d'aperçu rendue par Blender (Eevee) pour vérifier les formes avant intégration ; 3 tours de corrections (visière disparue, frange, feuilles)
+
 ## Suite
 - **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués
 - Performances sur un vrai téléphone (nombre de meubles et de clients au maximum)

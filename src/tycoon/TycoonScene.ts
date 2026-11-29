@@ -8,6 +8,7 @@ import type { Cell } from './grid';
 import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid } from './layout';
 import { craftItem, floorTexture as decorFloor, makeCounter, makeSign, wallpaper } from './decor';
 import { shopKit } from '../scene/shopKit';
+import { kitGeo, kitPart, paint } from '../scene/models';
 import { ShopSim, type FixtureKind, type SimHooks, type Task, type Thought } from './sim';
 
 /** Ce qu'on a touché dans la boutique : un meuble (id) ou une case du sol. */
@@ -145,6 +146,8 @@ const CUSTOMER_SCALE = 1.35;
 /** Tenues pastel des clients. */
 const OUTFITS = [0xe8708c, 0x3fb8a0, 0x8a72ef, 0xff9f45, 0x4f9fe0, 0xf2c230, 0x8cc63e, 0xd26cc0];
 const HAIRS = [0x4a3428, 0x7a4b2e, 0xd9a35a, 0x2f2a33, 0xb35a3c, 0xe9d7b0, 0x6a4c8a];
+/** Coiffures du kit Blender */
+const HAIR_STYLES = ['hair_bob', 'hair_bun', 'hair_spiky', 'hair_pony', 'hair_curly'];
 const SKINS = [0xffe0c9, 0xf6c9a6, 0xd9a27b, 0xa8724f, 0xffd6c2];
 
 interface Body {
@@ -706,7 +709,7 @@ export class TycoonScene extends THREE.Group {
     const color = kind === 'vip' ? 0xe6b23a : kind === 'player' ? 0x7a52a0 : kind === 'client' ? OUTFITS[Math.floor(c.look * OUTFITS.length)] : 0xf4f0ea;
     const outfit = new THREE.MeshStandardMaterial({ color, roughness: kind === 'vip' ? 0.35 : 0.7, metalness: kind === 'vip' ? 0.4 : 0 });
     const skin = new THREE.MeshStandardMaterial({ color: SKINS[Math.floor(((c.look * 7.31) % 1) * SKINS.length)], roughness: 0.6 });
-    const body = new THREE.Mesh(this.bodyGeo, outfit);
+    const body = new THREE.Mesh(kitGeo('torso') ?? this.bodyGeo, outfit);
     body.position.y = 0.37;
     // Jambes (pantalon + chaussure) : elles restent au sol, le buste rebondit au-dessus
     const pants = this.mat(kind === 'client' ? PANTS[Math.floor(((c.look * 5.17) % 1) * PANTS.length)] : kind === 'vip' ? 0x3a2947 : 0x4a4a55);
@@ -715,9 +718,11 @@ export class TycoonScene extends THREE.Group {
       hip.position.set(x, 0.2, 0);
       const leg = new THREE.Mesh(this.legGeo, pants);
       leg.position.y = -0.1;
-      const shoe = new THREE.Mesh(this.shoeGeo, this.shoeMat);
+      // Basket du kit (dessus sombre + semelle claire), sinon une sphère aplatie
+      const model = kitPart('shoe');
+      const shoe = model ? paint(model, (m) => (m.name.includes('upper') ? this.shoeMat : null)) : new THREE.Mesh(this.shoeGeo, this.shoeMat);
       shoe.position.set(0, -0.19, 0.03);
-      shoe.scale.set(1, 0.6, 1.45);
+      if (!model) shoe.scale.set(1, 0.6, 1.45);
       hip.add(leg, shoe);
       root.add(hip);
       return hip;
@@ -766,11 +771,19 @@ export class TycoonScene extends THREE.Group {
     if (kind === 'client') {
       // Cheveux : une calotte de couleur, parfois une petite houppe
       const hair = new THREE.MeshStandardMaterial({ color: HAIRS[Math.floor(((c.look * 13.7) % 1) * HAIRS.length)], roughness: 0.75 });
-      const cap = new THREE.Mesh(this.hairGeo, hair);
-      cap.position.y = 0.655;
-      cap.rotation.x = -0.25;
-      bob.add(cap);
-      if (c.look > 0.55) {
+      // Coiffure du kit (carré, chignon, épis, queue de cheval, boucles), sinon une calotte
+      const style = kitPart(HAIR_STYLES[Math.floor(((c.look * 7.77) % 1) * HAIR_STYLES.length)]);
+      if (style) {
+        paint(style, () => hair);
+        style.position.y = 0.64;
+        bob.add(style);
+      } else {
+        const cap = new THREE.Mesh(this.hairGeo, hair);
+        cap.position.y = 0.655;
+        cap.rotation.x = -0.25;
+        bob.add(cap);
+      }
+      if (!style && c.look > 0.55) {
         const tuft = new THREE.Mesh(this.tuftGeo, hair);
         tuft.position.set(0.02, 0.84, -0.02);
         tuft.rotation.z = -0.4;
@@ -785,8 +798,9 @@ export class TycoonScene extends THREE.Group {
       }
     }
     if (kind === 'vip') {
-      const crown = new THREE.Mesh(this.crownGeo, new THREE.MeshStandardMaterial({ color: 0xffd54a, metalness: 0.8, roughness: 0.25, side: THREE.DoubleSide }));
-      crown.position.y = 0.86;
+      const model = kitPart('crown');
+      const crown = model ?? new THREE.Mesh(this.crownGeo, new THREE.MeshStandardMaterial({ color: 0xffd54a, metalness: 0.8, roughness: 0.25, side: THREE.DoubleSide }));
+      crown.position.y = model ? 0.82 : 0.86;
       bob.add(crown);
       // Cercle doré au sol qui pulse : on le repère d'un coup d'œil
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 32), new THREE.MeshBasicMaterial({ color: 0xffc928, transparent: true, opacity: 0.9, depthWrite: false }));
@@ -797,9 +811,10 @@ export class TycoonScene extends THREE.Group {
     } else if (kind === 'player') {
       // Toi : tenue prune, casquette dorée, étoile sur la poitrine
       const gold = new THREE.MeshStandardMaterial({ color: 0xf6c24a, metalness: 0.5, roughness: 0.35 });
-      const hat = new THREE.Mesh(this.hatGeo, gold);
-      hat.position.y = 0.8;
-      const brim = new THREE.Mesh(this.brimGeo, gold);
+      const capModel = kitPart('cap');
+      const hat = capModel ? paint(capModel, () => gold) : new THREE.Mesh(this.hatGeo, gold);
+      hat.position.y = capModel ? 0.64 : 0.8;
+      const brim = capModel ? new THREE.Group() : new THREE.Mesh(this.brimGeo, gold);
       brim.position.set(0, 0.78, 0.17);
       const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), gold);
       star.position.set(0, 0.44, 0.15);
@@ -807,9 +822,10 @@ export class TycoonScene extends THREE.Group {
       bob.add(hat, brim, star);
     } else if (kind !== 'client') {
       const tint = new THREE.MeshStandardMaterial({ color: STAFF_COLORS[kind], roughness: 0.6 });
-      const hat = new THREE.Mesh(this.hatGeo, tint);
-      hat.position.y = 0.8;
-      const brim = new THREE.Mesh(this.brimGeo, tint);
+      const capModel = kitPart('cap');
+      const hat = capModel ? paint(capModel, () => tint) : new THREE.Mesh(this.hatGeo, tint);
+      hat.position.y = capModel ? 0.64 : 0.8;
+      const brim = capModel ? new THREE.Group() : new THREE.Mesh(this.brimGeo, tint);
       brim.position.set(0, 0.78, 0.17);
       const apron = new THREE.Mesh(this.apronGeo, tint);
       apron.position.set(0, 0.3, 0.14);

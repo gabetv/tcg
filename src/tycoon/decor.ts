@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { FLOORS, WALLS, type GridItem } from '../game/economy';
 import { canvasTex, glassBox, rbox, shopKit } from '../scene/shopKit';
 import { footprint } from './layout';
+import { kitPart } from '../scene/models';
 
 /** Sol : parquet (lames) ou damier, une case = 64 px ; un peu d'ombre le long des murs du fond. */
 export function floorTexture(w: number, d: number, floor: number) {
@@ -212,8 +213,11 @@ export function makeCounter(cells: number) {
     reg.add(key);
   }
   reg.add(body, screen);
-  reg.position.set(-(cells - 1) / 2, 0.81, -0.05);
-  g.add(reg);
+  // Caisse faite dans Blender si elle est chargée
+  const model = kitPart('register');
+  const till = model ?? reg;
+  till.position.set(-(cells - 1) / 2, 0.81, -0.05);
+  g.add(till);
   return g;
 }
 
@@ -510,6 +514,13 @@ export function craftItem(it: Pick<GridItem, 'kind' | 'x' | 'z' | 'rot'> & { car
       break;
     }
     case 'plante': {
+      // Plante faite dans Blender (deux sortes, selon la case), sinon pot + boules de feuilles
+      const model = kitPart((it.x + it.z) % 2 ? 'plant_b' : 'plant_a');
+      if (model) {
+        model.rotation.y = (it.x * 1.7 + it.z) % (Math.PI * 2);
+        body.add(model);
+        break;
+      }
       const pot = new THREE.MeshStandardMaterial({ color: 0xd98c6a, roughness: 0.8 });
       add(new THREE.CylinderGeometry(0.22, 0.16, 0.34, 16), pot, 0, 0.17, 0);
       add(new THREE.TorusGeometry(0.22, 0.03, 8, 20), pot, 0, 0.34, 0).rotation.x = Math.PI / 2;

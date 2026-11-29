@@ -27,6 +27,7 @@ export const CONFIG = {
   deepStage: true,        // fond profond pendant l'ouverture (l'or et le foil ressortent), fond clair au classeur
   // Phase 4 — cartes
   parallax: true,         // l'illustration glisse au fond de sa fenêtre selon l'inclinaison
+  models: true,           // modèles faits dans Blender (public/models/kit.glb) ; sinon formes simples
   tycoonShadows: true,    // boutique de gestion : ombres portées des meubles, peintes au sol
   // V3 — boutique de gestion avec clients : ?tycoon=1 l'allume ; la version en ligne l'allume par défaut
   // (VITE_TYCOON_DEFAULT=1 au build), ?classic=1 y rend l'ancienne boutique
