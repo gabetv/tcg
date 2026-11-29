@@ -125,6 +125,7 @@ async function start() {
   const arenaScene = new ArenaScene(stage, images);
   // V3 : boutique de gestion (interrupteur CONFIG.tycoon / ?tycoon=1)
   const tycoon = CONFIG.tycoon ? new TycoonScene(stage) : null; // branchée sur l'économie par App
+  if (import.meta.env.DEV) Object.assign(window, { __tycoon: tycoon, __stage: stage }); // tests au navigateur seulement
   stage.scene.add(shopScene, arenaScene);
   if (tycoon) stage.scene.add(tycoon);
   shopScene.visible = arenaScene.visible = true; // précompile leurs shaders aussi

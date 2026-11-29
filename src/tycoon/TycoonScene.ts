@@ -119,7 +119,23 @@ const ELEV = THREE.MathUtils.degToRad(50);
 const WALL_H = 2.2;
 const WALL_T = 0.15;
 const ZOOM_MIN = 0.8;
-const ZOOM_MAX = 2.6;
+const ZOOM_MAX = 4.2;
+/** Vue rapprochée : au-delà de CLOSE_FROM la caméra s'abaisse vers les clients, jusqu'à ELEV_CLOSE à CLOSE_TO. */
+const CLOSE_FROM = 2.1;
+const CLOSE_TO = 3.8;
+const ELEV_CLOSE = THREE.MathUtils.degToRad(22);
+const CLOSE_ZOOM = 3.7;
+const NAMES = ['Léa', 'Hugo', 'Inès', 'Noé', 'Jade', 'Tom', 'Lina', 'Sacha', 'Zoé', 'Malo', 'Rose', 'Nino', 'Alba', 'Liam', 'Mila', 'Elio'];
+const DOING: Record<string, string> = {
+  enter: 'entre',
+  toShelf: 'va au rayon',
+  browse: 'regarde les boosters',
+  toQueue: 'va à la caisse',
+  queue: 'fait la queue',
+  pay: 'paie',
+  leave: 'repart',
+  wait: 'attend',
+};
 const CUSTOMER_SCALE = 1.35;
 
 
@@ -227,6 +243,15 @@ export class TycoonScene extends THREE.Group {
   private shownItems = -1;
 
   private hooks: TycoonHooks = NEUTRAL_HOOKS;
+  /** Zoom calculé pour remplir l'écran (celui où l'on revient). */
+  private autoZoom = 1.45;
+  /** Un mouvement de caméra animé est en cours (intro, double toucher, suivi). */
+  private anim: gsap.core.Tween | null = null;
+  private introDone = false;
+  /** Client suivi en vue rapprochée */
+  private follow: number | null = null;
+  private readonly followTag: HTMLElement;
+  private lastTap = { t: 0, x: 0, y: 0 };
   /** Vrai dès que le joueur a zoomé lui-même : on ne recadre plus automatiquement. */
   private userZoomed = false;
 
@@ -257,7 +282,11 @@ export class TycoonScene extends THREE.Group {
     this.setLayout(grid);
     this.floaters = document.createElement('div');
     this.floaters.className = 'floaters';
-    document.body.append(this.floaters);
+    this.followTag = document.createElement('div');
+    this.followTag.className = 'tc-follow';
+    this.followTag.hidden = true;
+    this.followTag.addEventListener('click', () => this.stopFollow(true));
+    document.body.append(this.floaters, this.followTag);
     this.visible = false;
     this.listen();
   }
@@ -668,23 +697,128 @@ export class TycoonScene extends THREE.Group {
     const roomH = diag * Math.sin(ELEV) + WALL_H * Math.cos(ELEV);
     // La pièce entière tient dans la largeur ET dans la hauteur libre (écran d'ordinateur en paysage aussi)
     this.fit = Math.min((this.stage.view.w * 0.98) / diag, (0.95 * (bottom - top)) / (ppu * roomH));
-    if (!this.userZoomed) {
-      // Par défaut la pièce remplit toute la hauteur libre (critique H9 : le losange laissait ~64 % de vide) ;
-      // les coins gauche/droit débordent, on glisse pour les voir
-      const s = (1.0 * (bottom - top)) / (ppu * roomH);
-      this.zoom = THREE.MathUtils.clamp(s / this.fit, 0.9, 2.0);
-    }
+    // Par défaut la pièce remplit toute la hauteur libre (critique H9 : le losange laissait ~64 % de vide) ;
+    // les coins gauche/droit débordent, on glisse pour les voir
+    this.autoZoom = THREE.MathUtils.clamp((1.0 * (bottom - top)) / (ppu * roomH) / this.fit, 0.9, 2.0);
+    if (!this.userZoomed && !this.anim) this.zoom = this.autoZoom;
     const s = this.fit * this.zoom;
     this.scale.setScalar(s);
-    // Centre de la zone libre, en unités du monde (la caméra vise y = −0,35 au centre de l'écran)
+    // Vue rapprochée : plus on zoome, plus la caméra descend à hauteur des clients
+    const t = this.closeness();
+    const elev = THREE.MathUtils.lerp(ELEV, ELEV_CLOSE, t);
+    this.rotation.x = elev;
+    // Centre de la zone libre, en unités du monde (la caméra vise y = −0,35 au centre de l'écran) ;
+    // on y place un point à mi-mur (vue d'ensemble) ou à hauteur de tête (vue rapprochée)
     const cy = -0.35 + (innerHeight / 2 - (top + bottom) / 2) / ppu;
-    this.position.set(0, cy - WALL_H * Math.cos(ELEV) * s * 0.3, 0);
+    const h = THREE.MathUtils.lerp(WALL_H * 0.3, 0.75, t);
+    this.position.set(0, cy - h * Math.cos(elev) * s, 0);
+  }
+
+  /** 0 = vue d'ensemble, 1 = vue rapprochée (lissé entre les deux). */
+  private closeness() {
+    return THREE.MathUtils.smoothstep(this.zoom, CLOSE_FROM, CLOSE_TO);
   }
 
   show(on: boolean) {
     this.visible = on;
-    if (on) this.layout();
-    else this.floaters.replaceChildren();
+    if (on) {
+      this.layout();
+      if (!this.introDone) this.intro();
+    } else {
+      this.floaters.replaceChildren();
+      this.stopFollow(false);
+    }
+  }
+
+  /** Première visite : on part en gros plan sur le comptoir, puis la caméra recule et monte sur toute la boutique. */
+  private intro() {
+    this.introDone = true;
+    if (this.userZoomed) return;
+    // Devant le comptoir, là où les clients paient
+    const till = COUNTER[0];
+    const home = this.world.position.clone();
+    const close = new THREE.Vector3(-(till.x + 0.8), 0, -(till.z + 1.6));
+    const o = { z: CLOSE_ZOOM, k: 0 };
+    this.zoom = o.z;
+    this.world.position.copy(close);
+    this.anim = gsap.to(o, {
+      z: this.autoZoom,
+      k: 1,
+      delay: 0.7,
+      duration: 2.2,
+      ease: 'power2.inOut',
+      onUpdate: () => {
+        this.zoom = o.z;
+        this.world.position.lerpVectors(close, home, o.k);
+        this.layout();
+      },
+      onComplete: () => (this.anim = null),
+    });
+    this.layout();
+  }
+
+  /** Arrête l'animation de caméra en cours (le joueur reprend la main). */
+  private stopAnim() {
+    if (!this.anim) return;
+    this.anim.kill();
+    this.anim = null;
+    this.userZoomed = true;
+  }
+
+  /** Va en douceur vers un zoom, en amenant un point du sol (coordonnées de la boutique) au centre. */
+  private flyTo(zoom: number, cell: { x: number; z: number } | null, duration = 0.9) {
+    this.stopAnim();
+    this.userZoomed = true;
+    const from = this.world.position.clone();
+    const to = cell ? new THREE.Vector3(-cell.x, 0, -cell.z) : new THREE.Vector3(-this.sim.map.w / 2, 0, -this.sim.map.d / 2);
+    const o = { z: this.zoom, k: 0 };
+    this.anim = gsap.to(o, {
+      z: zoom,
+      k: 1,
+      duration,
+      ease: 'power2.inOut',
+      onUpdate: () => {
+        this.zoom = o.z;
+        this.layout();
+        this.world.position.lerpVectors(from, to, o.k);
+        this.clampPan();
+      },
+      onComplete: () => (this.anim = null),
+    });
+  }
+
+  /** Suit un client en vue rapprochée (on touche un client). */
+  private startFollow(id: number) {
+    this.follow = id;
+    const c = this.sim.customers.find((x) => x.id === id);
+    if (this.zoom < CLOSE_ZOOM - 0.3) this.flyTo(CLOSE_ZOOM, c ? { x: c.x, z: c.z } : null, 0.8);
+    this.updateFollowTag();
+  }
+
+  private stopFollow(zoomOut: boolean) {
+    if (this.follow === null) return;
+    this.follow = null;
+    this.followTag.hidden = true;
+    if (zoomOut) {
+      this.flyTo(this.autoZoom, null, 0.9);
+      this.anim?.eventCallback('onComplete', () => {
+        this.anim = null;
+        this.userZoomed = false;
+      });
+    }
+  }
+
+  private updateFollowTag() {
+    const c = this.follow === null ? undefined : this.sim.customers.find((x) => x.id === this.follow);
+    if (!c) {
+      this.followTag.hidden = true;
+      return;
+    }
+    const stars = Math.round(THREE.MathUtils.clamp(c.sat, 1, 5));
+    const html = `<b>${NAMES[c.id % NAMES.length]}</b><span class="tc-stars">${'★'.repeat(stars)}<i>${'★'.repeat(5 - stars)}</i></span><span class="tc-doing">${DOING[c.state] ?? ''}</span><span class="tc-x">✕</span>`;
+    if (this.followTag.innerHTML !== html) this.followTag.innerHTML = html;
+    this.followTag.hidden = false;
+    this.followTag.style.top = `${this.freeArea().top + 8}px`;
   }
 
   private floorHit(x: number, y: number, out: THREE.Vector3) {
@@ -699,6 +833,7 @@ export class TycoonScene extends THREE.Group {
     const el = this.stage.renderer.domElement;
     el.addEventListener('pointerdown', (e) => {
       if (!this.visible) return;
+      this.stopAnim();
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.tapStart = this.pointers.size === 1 ? { x: e.clientX, y: e.clientY } : null;
       if (this.pointers.size === 1) {
@@ -715,8 +850,10 @@ export class TycoonScene extends THREE.Group {
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.pinch && this.pointers.size >= 2) {
         const [p, q] = [...this.pointers.values()];
-        this.setZoom(this.pinch.z * (Math.hypot(p.x - q.x, p.y - q.y) / this.pinch.d));
+        this.setZoom(this.pinch.z * (Math.hypot(p.x - q.x, p.y - q.y) / this.pinch.d), { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
       } else if (this.grab) {
+        // Glisser la vue arrête de suivre le client
+        if (this.follow !== null && this.tapStart && Math.hypot(e.clientX - this.tapStart.x, e.clientY - this.tapStart.y) > 10) this.stopFollow(false);
         // La case attrapée reste sous le doigt
         this.world.position.copy(this.grab.w);
         const b = this.floorHit(e.clientX, e.clientY, new THREE.Vector3());
@@ -727,6 +864,7 @@ export class TycoonScene extends THREE.Group {
     const up = (e: PointerEvent) => {
       if (this.visible && this.tapStart && e.type === 'pointerup' && Math.hypot(e.clientX - this.tapStart.x, e.clientY - this.tapStart.y) < 10) {
         this.tap(e.clientX, e.clientY);
+        this.doubleTap(e.clientX, e.clientY);
       }
       this.tapStart = null;
       this.pointers.delete(e.pointerId);
@@ -740,10 +878,30 @@ export class TycoonScene extends THREE.Group {
       (e) => {
         if (!this.visible) return;
         e.preventDefault();
-        this.setZoom(this.zoom * Math.exp(-e.deltaY * 0.0015));
+        this.stopAnim();
+        this.setZoom(this.zoom * Math.exp(-e.deltaY * 0.0015), { x: e.clientX, y: e.clientY });
       },
       { passive: false },
     );
+  }
+
+  /** Double toucher : gros plan sur l'endroit touché, ou retour à la vue d'ensemble. */
+  private doubleTap(x: number, y: number) {
+    const now = performance.now();
+    const twice = now - this.lastTap.t < 320 && Math.hypot(x - this.lastTap.x, y - this.lastTap.y) < 40;
+    this.lastTap = twice ? { t: 0, x: 0, y: 0 } : { t: now, x, y };
+    if (!twice || this.overlay.visible) return;
+    if (this.zoom > CLOSE_FROM + 0.4) {
+      this.stopFollow(false);
+      this.flyTo(this.autoZoom, null);
+      this.anim?.eventCallback('onComplete', () => {
+        this.anim = null;
+        this.userZoomed = false;
+      });
+      return;
+    }
+    const p = this.floorHit(x, y, new THREE.Vector3());
+    if (p) this.flyTo(CLOSE_ZOOM, { x: p.x - this.world.position.x, z: p.z - this.world.position.z });
   }
 
   private tap(x: number, y: number) {
@@ -762,6 +920,17 @@ export class TycoonScene extends THREE.Group {
       if (id !== undefined) return this.hooks.tap({ cell, itemId: null, kind: null, customerId: id });
     }
     if (cell && this.litterMeshes.has(`${cell.x},${cell.z}`) && !this.overlay.visible) return this.hooks.tap({ cell, itemId: null, kind: null, litter: cell });
+    if (!this.overlay.visible) {
+      const people = [...this.bodies.entries()].filter(([, b]) => b.root.userData.kind !== 'vip');
+      const who = this.ray.intersectObjects(people.map(([, b]) => b.root), true)[0];
+      if (who) {
+        for (const [id, b] of people) {
+          let o: THREE.Object3D | null = who.object;
+          while (o && o !== b.root) o = o.parent;
+          if (o) return this.startFollow(id);
+        }
+      }
+    }
     const hit = this.ray.intersectObjects(this.pickables, true)[0];
     if (hit) {
       let o: THREE.Object3D | null = hit.object;
@@ -775,17 +944,24 @@ export class TycoonScene extends THREE.Group {
     this.hooks.tap({ cell, itemId: null, kind: null });
   }
 
-  setZoom(z: number) {
+  /** Zoom au doigt ou à la molette ; le point du sol sous le doigt reste sous le doigt. */
+  setZoom(z: number, at?: { x: number; y: number }) {
     this.userZoomed = true;
+    const a = at && this.follow === null ? this.floorHit(at.x, at.y, new THREE.Vector3()) : null;
     this.zoom = THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
     this.layout();
+    if (a && at) {
+      const b = this.floorHit(at.x, at.y, new THREE.Vector3());
+      if (b) this.world.position.add(b.sub(a));
+    }
     this.clampPan();
   }
 
   private clampPan() {
     const { w, d } = this.sim.map;
     const p = this.world.position;
-    const m = 2;
+    // En vue rapprochée on peut aller voir chaque coin de la boutique
+    const m = THREE.MathUtils.lerp(2, Math.max(w, d) / 2, THREE.MathUtils.clamp((this.zoom - 1.4) / (ZOOM_MAX - 1.4), 0, 1));
     p.x = THREE.MathUtils.clamp(p.x, -w / 2 - m, -w / 2 + m);
     p.z = THREE.MathUtils.clamp(p.z, -d / 2 - m, -d / 2 + m);
   }
@@ -811,6 +987,15 @@ export class TycoonScene extends THREE.Group {
       else if (e.t === 'vip') this.hooks.vipArrived?.(e.id);
     }
     this.sim.events.length = 0;
+    if (this.follow !== null) {
+      const c = this.sim.customers.find((x) => x.id === this.follow);
+      if (!c) this.stopFollow(true);
+      else if (!this.anim) {
+        this.world.position.lerp(new THREE.Vector3(-c.x, 0, -c.z), 1 - Math.exp(-dt * 4));
+        this.clampPan();
+      }
+      this.updateFollowTag();
+    }
     this.updateBubbles(dt);
     this.updateStock();
     for (const sp of this.spinners) sp.rotation.y += dt * 0.9;

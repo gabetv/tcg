@@ -296,6 +296,14 @@ Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 ut
 - Vérifié au format téléphone : boutique, Aménager, menu, retour d'absence, ouverture, classeur, arène ; 60 fps, aucune erreur ; 88 tests et build OK
 - Planche : `refs/planches/ui-theme.jpg`
 
+### Vue rapprochée ✅ (sans critique)
+- **Zoom** (pincer, molette) jusqu'à 4,2× : au-delà de 2,1× la caméra s'abaisse de 50° à 22° et vise la hauteur des têtes ; le zoom se fait vers le doigt ; en gros plan on peut glisser jusqu'à chaque coin
+- **Double toucher** : gros plan sur l'endroit touché, puis retour à la vue d'ensemble
+- **Toucher un client** : la caméra le suit en gros plan, avec une étiquette (prénom, satisfaction en étoiles, ce qu'il fait) ; toucher l'étiquette ou glisser arrête ; s'il sort, retour à la vue d'ensemble
+- **Intro** : à la première ouverture de la boutique, gros plan devant le comptoir, puis la caméra recule sur toute la pièce (2,2 s) ; un toucher l'interrompt
+- Vérifié au format téléphone : intro, zoom, double toucher, suivi ; aucune erreur
+- **Incident en ligne réglé** : la source de Pages était restée sur « Deploy from a branch », donc une 2e publication servait le `index.html` source (écran vide, `/src/main.ts` 404). Source passée à « GitHub Actions », publication relancée, site vérifié
+
 ## Suite
 - **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués
 - Performances sur un vrai téléphone (nombre de meubles et de clients au maximum)
