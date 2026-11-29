@@ -203,6 +203,7 @@ export function makeWindow(len: number, h: number) {
   const curtain = new THREE.MeshStandardMaterial({ color: 0xf6b9cb, roughness: 0.85 });
   for (const s of [-1, 1]) {
     const c = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, h + 0.16, 10), curtain);
+    c.name = 'curtain';
     c.scale.set(0.6, 1, 1);
     c.position.set(0.09, 0.02, s * (len / 2 + 0.06));
     const tie = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.012, 6, 14), k.gold);
@@ -214,6 +215,7 @@ export function makeWindow(len: number, h: number) {
   rod.rotation.x = Math.PI / 2;
   rod.position.set(0.1, h / 2 + 0.13, 0);
   g.add(rod);
+  g.userData.poke = 'window';
   return g;
 }
 
@@ -377,6 +379,7 @@ export function makePoster(i: number) {
   shine.position.z = 0.036;
   g.add(back, art, shine);
   g.rotation.z = (((i * 37) % 7) - 3) * 0.006; // pas tout à fait droites
+  g.userData.poke = 'poster';
   return g;
 }
 
@@ -401,7 +404,9 @@ export function makeSconce() {
   const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8), k.gold);
   arm.rotation.x = Math.PI / 2;
   arm.position.z = 0.09;
-  const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.13, 18, 1, true), shadeMat);
+  // Chaque applique a sa matière : on peut les allumer et les éteindre une à une
+  const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.13, 18, 1, true), shadeMat.clone());
+  shade.name = 'shade';
   shade.position.set(0, 0.04, 0.17);
   const halo = new THREE.Mesh(
     new THREE.PlaneGeometry(1.1, 1.1),
@@ -409,7 +414,13 @@ export function makeSconce() {
   );
   halo.position.set(0, 0.06, 0.004);
   halo.renderOrder = 2;
+  halo.name = 'halo';
   g.add(halo, plate, arm, shade);
+  g.userData.poke = 'sconce';
+  // Zone de toucher plus large que la lampe (invisible)
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.3), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.z = 0.15;
+  g.add(hit);
   return g;
 }
 

@@ -372,3 +372,14 @@ Agents Haiku utilisés : 10 / 10
 - `src/tycoon/litter.ts` : trois déchets reconnaissables (sachet de booster déchiré + papier froissé, deux boules de papier, gobelet couché avec flaque de café) sur une tache au sol, 1,6× la taille réelle pour se voir en vue d'ensemble.
 - Bulle 🧹 orange qui flotte au-dessus de chaque déchet (toujours visible, plus petite en vue rapprochée) ; toucher la bulle ou la case envoie ton personnage ramasser.
 - Les deux premiers papiers de la session affichent une explication : quoi faire et pourquoi (sol sale = clients moins contents).
+
+## Petites interactions (toucher pour le plaisir)
+- Enseigne : elle se balance, des étincelles ✨💜 en sortent.
+- Affiches : elles basculent et reviennent, une petite étoile ou un trophée monte.
+- Appliques : on les éteint (🌙) et on les rallume (💡) une à une.
+- Fenêtres : les rideaux s'agitent, un oiseau 🐦 ou un soleil ☀️ passe.
+- Porte : elle s'ouvre un moment, 🔔.
+- Plantes : elles frétillent, 💚🍃.
+- Ton personnage (le toucher, ou sa case quand il est arrêté) : saut, tour sur lui-même, 👋.
+- Un client touché (on le suit déjà en vue rapprochée) : il sautille ou secoue la tête et montre son humeur (😍 😊 😐 😠).
+- Emojis en 3D (`emote`), plus petits en vue rapprochée. Pas de son (le jeu n'en a pas encore).

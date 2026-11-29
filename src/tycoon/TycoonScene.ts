@@ -306,6 +306,11 @@ export class TycoonScene extends THREE.Group {
   /** Battants de la porte (charnières) et leur ouverture (rad) */
   private doorLeaves: THREE.Object3D[] = [];
   private doorOpen = 0;
+  /** La porte reste ouverte un moment après qu'on l'a touchée (s) */
+  private doorKick = 0;
+  /** Ce qu'on peut toucher pour le plaisir : enseigne, affiches, appliques, fenêtres, porte */
+  private pokeables: THREE.Object3D[] = [];
+  private readonly emoteTex = new Map<string, THREE.Texture>();
   /** Feuillages qui ondulent */
   private readonly swayers: THREE.Object3D[] = [];
   /** Fenêtres, affiches et appliques : placées sur les murs là où aucun meuble n'est adossé */
@@ -479,6 +484,7 @@ export class TycoonScene extends THREE.Group {
     wains(afterLen, 0.02, door.z + 1 + afterLen / 2, false);
     // Enseigne au mur du fond
     const sign = makeSign();
+    sign.userData.poke = 'sign';
     sign.scale.setScalar(Math.min(1, (w - 1) / 3.4));
     sign.position.set(Math.min(w / 2 - 0.6, 3), 1.65, 0.06); // entre les rayons du fond et le comptoir
     this.room.add(sign);
@@ -511,6 +517,7 @@ export class TycoonScene extends THREE.Group {
       handle.position.set(0.04, 0.9, side * 0.42);
       hinge.add(low, glass, bars, stile, handle);
       hinge.userData.side = side;
+      hinge.userData.poke = 'door';
       this.room.add(hinge);
       this.doorLeaves.push(hinge);
     }
@@ -1184,6 +1191,12 @@ export class TycoonScene extends THREE.Group {
   private startFollow(id: number) {
     this.follow = id;
     const c = this.sim.customers.find((x) => x.id === id);
+    const b = this.bodies.get(id);
+    if (c && b) {
+      // Il te fait coucou et montre son humeur
+      this.reactBody(b, c.sat >= 3 ? 'hop' : c.sat >= 2 ? 'wow' : 'no');
+      this.emote(c.sat >= 4 ? '😍' : c.sat >= 3 ? '😊' : c.sat >= 2 ? '😐' : '😠', c.x, 1.45, c.z);
+    }
     if (this.zoom < CLOSE_ZOOM - 0.3) this.flyTo(CLOSE_ZOOM, c ? { x: c.x, z: c.z } : null, 0.8);
     this.updateFollowTag();
   }
@@ -1330,12 +1343,27 @@ export class TycoonScene extends THREE.Group {
         }
       }
     }
+    if (!this.overlay.visible) {
+      // Ton personnage : il te fait signe
+      const pl = this.sim.player;
+      const onPlayer = cell && cell.x === Math.floor(pl.x) && cell.z === Math.floor(pl.z) && !pl.moving;
+      if (this.playerBody && (onPlayer || this.ray.intersectObject(this.playerBody.root, true).length)) return this.pokePlayer();
+      this.pokeables = [...this.room.children.filter((o) => o.userData.poke), ...this.dress.children.filter((o) => o.userData.poke)];
+      const ph = this.ray.intersectObjects(this.pokeables, true)[0];
+      const furnHit = this.ray.intersectObjects(this.pickables, true)[0];
+      if (ph && (!furnHit || ph.distance < furnHit.distance)) {
+        let o: THREE.Object3D | null = ph.object;
+        while (o && !o.userData.poke) o = o.parent;
+        if (o) return this.poke(o, ph.point);
+      }
+    }
     const hit = this.ray.intersectObjects(this.pickables, true)[0];
     if (hit) {
       let o: THREE.Object3D | null = hit.object;
       while (o && !o.userData.kind) o = o.parent;
       if (o) {
         if (!this.overlay.visible) gsap.fromTo(o.scale, { y: 1.12 }, { y: 1, duration: 0.35, ease: 'back.out(3)' });
+        if (!this.overlay.visible && o.userData.kind === 'deco') this.pokePlant(o);
         this.hooks.tap({ cell, itemId: (o.userData.itemId as string) ?? null, kind: o.userData.kind as FixtureKind });
         return;
       }
@@ -1468,12 +1496,91 @@ export class TycoonScene extends THREE.Group {
     }
   }
 
+  /** Un petit emoji qui monte et s'efface (réaction à un toucher). */
+  private emote(char: string, x: number, y: number, z: number, delay = 0) {
+    let tex = this.emoteTex.get(char);
+    if (!tex) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 96;
+      const ctx = c.getContext('2d')!;
+      ctx.font = '72px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(char, 48, 54);
+      tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.emoteTex.set(char, tex);
+    }
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    s.renderOrder = 10;
+    s.position.set(x, y, z);
+    s.scale.setScalar(0.01);
+    this.world.add(s);
+    const tl = gsap.timeline({ delay, onComplete: () => (this.world.remove(s), s.material.dispose()) });
+    const size = 0.6 - 0.2 * this.closeness();
+    tl.to(s.scale, { x: size, y: size, z: size, duration: 0.25, ease: 'back.out(3)' })
+      .to(s.position, { y: y + 0.7, x: x + (Math.random() - 0.5) * 0.3, duration: 1.1, ease: 'power1.out' }, 0)
+      .to(s.material, { opacity: 0, duration: 0.4 }, 0.75);
+  }
+
+  /** Le décor réagit quand on le touche. */
+  private poke(o: THREE.Object3D, at: THREE.Vector3) {
+    const p = this.world.worldToLocal(at.clone());
+    const kind = o.userData.poke as string;
+    if (kind === 'sign') {
+      // L'enseigne se balance, des étincelles en sortent
+      gsap.fromTo(o.rotation, { z: 0.09 }, { z: 0, duration: 1.4, ease: 'elastic.out(1.2, 0.25)' });
+      ['✨', '💜', '✨'].forEach((e, i) => this.emote(e, p.x + (i - 1) * 0.5, p.y + 0.2, p.z + 0.2, i * 0.12));
+    } else if (kind === 'poster') {
+      const base = (o.userData.baseRot ??= o.rotation.z) as number;
+      gsap.fromTo(o.rotation, { z: base + 0.22 }, { z: base, duration: 1.2, ease: 'elastic.out(1.1, 0.3)' });
+      this.emote(['⭐', '🏆', '🔁', '🌟'][Math.floor(Math.random() * 4)], p.x, p.y + 0.2, p.z + 0.15);
+    } else if (kind === 'sconce') {
+      // On l'éteint ou on la rallume
+      const off = !(o.userData.off as boolean);
+      o.userData.off = off;
+      const halo = o.getObjectByName('halo') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      const shade = o.getObjectByName('shade') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      gsap.to(halo.material, { opacity: off ? 0 : 0.5, duration: 0.25 });
+      gsap.to(shade.material, { emissiveIntensity: off ? 0.05 : 0.9, duration: 0.25 });
+      this.emote(off ? '🌙' : '💡', p.x, p.y + 0.15, p.z + 0.2);
+    } else if (kind === 'window') {
+      // Les rideaux s'agitent, un oiseau passe
+      o.traverse((c) => {
+        if (c.name === 'curtain') gsap.fromTo(c.scale, { x: 1.1, z: 1.5 }, { x: 0.6, z: 1, duration: 1.1, ease: 'elastic.out(1, 0.3)' });
+      });
+      this.emote(Math.random() < 0.5 ? '🐦' : '☀️', p.x + 0.2, p.y + 0.1, p.z);
+    } else if (kind === 'door') {
+      this.doorKick = 1.6;
+      this.emote('🔔', p.x + 0.3, 1.9, p.z);
+    }
+  }
+
+  /** La plante frétille : elle se secoue et montre son contentement. */
+  private pokePlant(o: THREE.Object3D) {
+    gsap.fromTo(o.rotation, { z: 0.18 }, { z: 0, duration: 1.1, ease: 'elastic.out(1.2, 0.25)' });
+    const c = new THREE.Vector3();
+    new THREE.Box3().setFromObject(o).getCenter(c);
+    this.world.worldToLocal(c);
+    ['💚', '🍃'].forEach((e, i) => this.emote(e, c.x + (i - 0.5) * 0.3, 1.1, c.z, i * 0.15));
+  }
+
+  /** Ton personnage te fait signe (saut et tour sur lui-même). */
+  private pokePlayer() {
+    const b = this.playerBody;
+    if (!b) return;
+    this.reactBody(b, 'cheer');
+    const pl = this.sim.player;
+    this.emote(['👋', '😄', '⭐'][Math.floor(Math.random() * 3)], pl.x, 1.6, pl.z);
+  }
+
   /** La porte s'ouvre quand quelqu'un est tout près (dedans ou dehors), se referme ensuite. */
   private updateDoor(dt: number) {
     if (!this.doorLeaves.length) return;
     const d = this.sim.map.door;
     const near = (p: { x: number; z: number }) => Math.hypot(p.x - 0.1, p.z - (d.z + 0.5)) < 1.35;
-    const busy = this.sim.customers.some(near) || this.sim.workers.some(near) || near(this.sim.player);
+    this.doorKick = Math.max(0, this.doorKick - dt);
+    const busy = this.doorKick > 0 || this.sim.customers.some(near) || this.sim.workers.some(near) || near(this.sim.player);
     const want = busy ? 1.3 : 0;
     this.doorOpen += (want - this.doorOpen) * Math.min(1, dt * (busy ? 7 : 3));
     for (const h of this.doorLeaves) h.rotation.y = h.userData.side * this.doorOpen;
