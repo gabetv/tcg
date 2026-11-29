@@ -8,7 +8,7 @@ import type { Cell } from './grid';
 import { COUNTER, DOOR, defaultGrid, footprint, mapFromGrid } from './layout';
 import { craftItem, floorTexture as decorFloor, makeCounter, makeSign, wallpaper } from './decor';
 import { shopKit } from '../scene/shopKit';
-import { ShopSim, type FixtureKind, type SimHooks, type Thought } from './sim';
+import { ShopSim, type FixtureKind, type SimHooks, type Task, type Thought } from './sim';
 
 /** Ce qu'on a touché dans la boutique : un meuble (id) ou une case du sol. */
 export interface TapHit {
@@ -41,6 +41,8 @@ export interface TycoonHooks extends SimHooks {
   vipArrived?(id: number): void;
   /** Un papier vient d'être ramassé (à la main ou par l'agent d'entretien) */
   cleaned?(byHand: boolean): void;
+  /** Le personnage du joueur a fini une tâche (ok = elle a servi à quelque chose) */
+  taskDone?(task: Task, ok: boolean): void;
 }
 
 /** Bulles de pensée : une icône, lisible en moins d'une seconde. */
@@ -243,6 +245,11 @@ export class TycoonScene extends THREE.Group {
   private readonly litterMeshes = new Map<string, THREE.Object3D>();
   private readonly workerBodies = new Map<string, Body>();
   private cashierBody: Body | null = null;
+  /** Le personnage du joueur, son carton dans les bras, son étiquette (« Toi » ou la tâche en cours) */
+  private playerBody: Body | null = null;
+  private playerCarton: THREE.Object3D | null = null;
+  private playerTag: THREE.Sprite | null = null;
+  private playerTagText = '';
   private readonly litterGeo = new THREE.IcosahedronGeometry(0.27, 0);
   private readonly hatGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.06, 16);
   private readonly brimGeo = new THREE.BoxGeometry(0.2, 0.025, 0.14);
@@ -692,11 +699,11 @@ export class TycoonScene extends THREE.Group {
    * Un personnage : client (tenue pastel), collectionneur (doré + couronne),
    * employé (casquette + tablier de la couleur de son métier).
    */
-  private makeBody(c: { look: number }, kind: 'client' | 'vip' | 'cleaner' | 'stocker' | 'cashier' = 'client'): Body {
+  private makeBody(c: { look: number }, kind: 'client' | 'vip' | 'cleaner' | 'stocker' | 'cashier' | 'player' = 'client'): Body {
     const root = new THREE.Group();
     const bob = new THREE.Group();
-    const STAFF_COLORS = { cleaner: 0x3aa76d, stocker: 0xd0874a, cashier: 0xd8708a };
-    const color = kind === 'vip' ? 0xe6b23a : kind === 'client' ? OUTFITS[Math.floor(c.look * OUTFITS.length)] : 0xf4f0ea;
+    const STAFF_COLORS = { cleaner: 0x3aa76d, stocker: 0xd0874a, cashier: 0xd8708a, player: 0x7a52a0 };
+    const color = kind === 'vip' ? 0xe6b23a : kind === 'player' ? 0x7a52a0 : kind === 'client' ? OUTFITS[Math.floor(c.look * OUTFITS.length)] : 0xf4f0ea;
     const outfit = new THREE.MeshStandardMaterial({ color, roughness: kind === 'vip' ? 0.35 : 0.7, metalness: kind === 'vip' ? 0.4 : 0 });
     const skin = new THREE.MeshStandardMaterial({ color: SKINS[Math.floor(((c.look * 7.31) % 1) * SKINS.length)], roughness: 0.6 });
     const body = new THREE.Mesh(this.bodyGeo, outfit);
@@ -787,6 +794,17 @@ export class TycoonScene extends THREE.Group {
       ring.position.y = 0.02;
       ring.userData.pulse = true;
       root.add(ring);
+    } else if (kind === 'player') {
+      // Toi : tenue prune, casquette dorée, étoile sur la poitrine
+      const gold = new THREE.MeshStandardMaterial({ color: 0xf6c24a, metalness: 0.5, roughness: 0.35 });
+      const hat = new THREE.Mesh(this.hatGeo, gold);
+      hat.position.y = 0.8;
+      const brim = new THREE.Mesh(this.brimGeo, gold);
+      brim.position.set(0, 0.78, 0.17);
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), gold);
+      star.position.set(0, 0.44, 0.15);
+      star.scale.set(1, 1, 0.4);
+      bob.add(hat, brim, star);
     } else if (kind !== 'client') {
       const tint = new THREE.MeshStandardMaterial({ color: STAFF_COLORS[kind], roughness: 0.6 });
       const hat = new THREE.Mesh(this.hatGeo, tint);
@@ -1154,6 +1172,7 @@ export class TycoonScene extends THREE.Group {
       else if (e.t === 'litter') this.addLitter(e.x, e.z);
       else if (e.t === 'cleaned') this.removeLitter(e.x, e.z);
       else if (e.t === 'vip') this.hooks.vipArrived?.(e.id);
+      else if (e.t === 'done') this.hooks.taskDone?.(e.task, e.ok);
     }
     this.sim.events.length = 0;
     if (this.follow !== null) {
@@ -1191,6 +1210,7 @@ export class TycoonScene extends THREE.Group {
       }
       this.pose(b, w, dt, w.busy);
     }
+    this.updatePlayer(dt);
     // Le vendeur derrière le comptoir, tourné vers les clients ; il s'active quand quelqu'un paie
     const level = this.hooks.cashierLevel?.() ?? 0;
     if (level > 0 && !this.cashierBody) this.cashierBody = this.makeBody({ look: 0.6 }, 'cashier');
@@ -1201,6 +1221,54 @@ export class TycoonScene extends THREE.Group {
     if (this.cashierBody) {
       const paying = this.sim.customers.some((c) => c.state === 'pay');
       this.pose(this.cashierBody, { x: COUNTER[0].x + 1, z: COUNTER[0].z - 0.45, heading: 0, moving: false, speed: 1.4 }, dt, paying);
+    }
+  }
+
+  /** Ton personnage : il marche, ramasse (accroupi), porte un carton, range, encaisse. */
+  private updatePlayer(dt: number) {
+    const pl = this.sim.player;
+    if (!this.playerBody) {
+      this.playerBody = this.makeBody({ look: 0.42 }, 'player');
+      const carton = makeCarton();
+      carton.scale.setScalar(0.5);
+      carton.position.set(0, 0.3, 0.2);
+      carton.visible = false;
+      this.playerBody.bob.add(carton);
+      this.playerCarton = carton;
+      this.playerTag = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, transparent: true }));
+      this.playerTag.position.set(0, 1.3, 0);
+      this.playerTag.scale.set(0.9, 0.31, 1);
+      // Anneau prune au sol : on te repère d'un coup d'œil
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 32), new THREE.MeshBasicMaterial({ color: 0x9468bd, transparent: true, opacity: 0.75, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.02;
+      this.playerBody.root.add(ring);
+      this.playerTag.renderOrder = 11;
+      this.playerBody.root.add(this.playerTag);
+    }
+    const b = this.playerBody;
+    const kind = pl.current?.kind;
+    this.pose(b, pl, dt, pl.busy && kind !== 'clean');
+    // Accroupi pour ramasser un papier
+    const crouch = pl.busy && kind === 'clean';
+    if (crouch) {
+      b.bob.position.y = -0.12;
+      b.bob.rotation.x = 0.55;
+      for (const leg of b.legs) leg.rotation.x = -0.9;
+      for (const arm of b.arms) arm.rotation.x = -1.4;
+    }
+    // Un carton dans les bras en allant au rayon
+    if (this.playerCarton) this.playerCarton.visible = pl.carrying;
+    if (pl.carrying) for (const arm of b.arms) arm.rotation.x += (-1.25 - arm.rotation.x) * Math.min(1, dt * 12);
+    // Étiquette : « Toi », ou ce qu'il est en train de faire (+ ce qui attend)
+    const ICON = { clean: '🧹', fill: '📦', serve: '🪙', walk: '👣' } as const;
+    const n = this.sim.playerTasks;
+    const text = kind ? `${ICON[kind]}${n > 1 ? ` +${n - 1}` : ''}` : '⭐ Toi';
+    if (text !== this.playerTagText && this.playerTag) {
+      this.playerTagText = text;
+      this.playerTag.material.map?.dispose();
+      this.playerTag.material.map = labelTexture(text, kind ? '#fff6d8' : '#7a52a0', kind ? '#6b4612' : '#fff');
+      this.playerTag.material.needsUpdate = true;
     }
   }
 

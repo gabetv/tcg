@@ -33,7 +33,6 @@ import {
   buyChanceAt,
   crowd,
   emptiest,
-  fillAll,
   fillAllCost,
   fillCost,
   fillOf,
@@ -55,7 +54,7 @@ import {
 import { MISSIONS, claimMission, claimable, missionsOf, noteMission, noteRep, rewardOf, type Mission } from './missions';
 import type { MissionKind } from '../game/economy';
 import { THOUGHTS, fmtCoins, type TapHit, type TycoonHooks, type TycoonScene } from './TycoonScene';
-import { SIM, type Thought } from './sim';
+import { SIM, type Task, type Thought } from './sim';
 import {
   STAFF,
   acceptOffer,
@@ -198,7 +197,7 @@ export class TycoonPanel {
       el(
         'div',
         { class: 'tb-row' },
-        el('span', { class: 'small muted tb-tip', text: '👆 Touche un rayon : produit, prix, carton' }),
+        el('span', { class: 'small muted tb-tip', text: '👆 Touche un rayon, un papier, le comptoir ou le sol : ⭐ toi, tu y vas' }),
         this.missionBtn,
         el('button', { class: 'tb-more', text: '🛠️', title: 'Aménager la boutique', onClick: () => this.setEditing(true) }),
         el('button', { class: 'tb-more', text: '☰', title: 'Achats et améliorations', onClick: () => (this.menu.hidden = !this.menu.hidden) }),
@@ -247,6 +246,7 @@ export class TycoonPanel {
       this.offer = { id, o };
       this.say('🃏 Un collectionneur (couronne dorée) veut te parler : touche-le !', 7000);
     },
+    taskDone: (task, ok) => this.taskDone(task, ok),
     cleaned: (byHand) => {
       this.say('🧹 Papier ramassé');
       if (byHand) this.mission('clean');
@@ -303,14 +303,14 @@ export class TycoonPanel {
     const st = staffOf(this.eco);
     const advice =
       kind === 'rupture'
-        ? 'touche le rayon vide (⚠️) puis « Ouvrir un carton »'
+        ? 'touche le rayon vide (⚠️) puis « Ouvrir un carton » : ton personnage l’apporte'
         : kind === 'file'
           ? st.cashier < 3
             ? `${st.cashier ? 'forme' : 'embauche'} un vendeur (☰ › Personnel)`
             : 'trop de monde à la fois'
           : st.cleaner
             ? 'l’agent d’entretien arrive'
-            : 'touche les papiers pour les ramasser, ou embauche un agent d’entretien (☰ › Personnel)';
+            : 'touche les papiers : ton personnage les ramasse (ou embauche un agent d’entretien, ☰ › Personnel)';
     this.say(`${THOUGHTS[kind].icon} « ${THOUGHTS[kind].text} » → ${advice}`, 6000);
   }
 
@@ -325,15 +325,18 @@ export class TycoonPanel {
   private tap(hit: TapHit) {
     if (this.editing) return this.tapEditing(hit);
     if (hit.customerId !== undefined) return this.openOffer(hit.customerId);
-    if (hit.litter) return this.scene?.cleanLitter(hit.litter);
+    if (hit.litter) {
+      if (!this.scene?.sim.playerDo({ kind: 'clean', cell: hit.litter })) this.say('🧹 C’est déjà prévu');
+      return;
+    }
     if (hit.kind === 'shelf' && hit.itemId) this.openRayon(hit.itemId);
     else if (hit.kind === 'counter') {
       // Quelqu'un paie : on encaisse à la main (plus vite, avec un pourboire) ; sinon, le comptoir
-      if (this.scene?.sim.serveNow()) {
-        this.tipNext = true;
-        this.mission('serve');
-      }
-      else this.shop.touch('counter');
+      // Ton personnage file à la caisse et encaisse le client qui paie
+      this.scene?.sim.playerDo({ kind: 'serve' });
+    } else if (!hit.kind && hit.cell && !hit.itemId) {
+      // Le sol : ton personnage y va
+      this.scene?.sim.playerDo({ kind: 'walk', cell: hit.cell });
     }
     else if (hit.itemId && hit.kind === 'showcase') this.openCards(hit.itemId);
   }
@@ -356,19 +359,42 @@ export class TycoonPanel {
   // ---------- Réserve et prix ----------
   /** Ouvre un carton dans chaque rayon qui en a besoin (les plus vides d'abord). */
   private restock() {
-    const before = new Map(rayons(this.eco).map((r) => [r.id, r.stock ?? 0]));
-    const n = fillAll(this.eco, this.owned);
-    if (n < 1) return this.say('✋ Pas assez de pièces pour un carton');
-    let boxes = 0;
-    for (const r of rayons(this.eco)) {
-      if ((r.stock ?? 0) <= (before.get(r.id) ?? 0)) continue;
-      this.scene?.unbox(r.id, fillOf(this.eco, r));
-      boxes++;
-    }
-    this.mission('carton', boxes);
+    const todo = [...rayons(this.eco)].filter((r) => fillOf(this.eco, r) < 0.999).sort((a, b) => fillOf(this.eco, a) - fillOf(this.eco, b));
+    if (!todo.length) return;
+    if (this.eco.coins < fillCost(this.eco, this.owned, todo[0]) * 0.05) return this.say('✋ Pas assez de pièces pour un carton');
+    const queued = todo.filter((r) => this.scene?.sim.playerDo({ kind: 'fill', fixtureId: r.id })).length;
     gsap.fromTo(this.fill, { filter: 'brightness(1.6)' }, { filter: 'brightness(1)', duration: 0.6 });
-    this.say(`📦 Cartons ouverts : ${fmt(n)} articles en rayon`);
-    this.changed();
+    this.say(queued ? `📦 Tournée de ${queued} carton${queued > 1 ? 's' : ''} : ton personnage s’en occupe` : '📦 Les cartons sont déjà en route');
+  }
+
+  /** Un carton pour ce rayon est-il déjà prévu ? */
+  private fillPending(id: string) {
+    const pl = this.scene?.sim.player;
+    return !!pl && [pl.current, ...pl.tasks].some((t) => t?.kind === 'fill' && t.fixtureId === id);
+  }
+
+  /** Ton personnage a fini une tâche : on applique ce qu'elle fait. */
+  private taskDone(task: Task, ok: boolean) {
+    if (task.kind === 'fill') {
+      const it = rayons(this.eco).find((r) => r.id === task.fixtureId);
+      if (!it || !ok) return;
+      const n = fillRayon(this.eco, this.owned, it);
+      if (n < 1) return this.say(fillOf(this.eco, it) >= 0.999 ? '📦 Ce rayon était déjà plein' : '✋ Pas assez de pièces pour ce carton');
+      this.scene?.unbox(it.id, fillOf(this.eco, it));
+      this.mission('carton');
+      this.say(`📦 Carton rangé : ${fmt(n)} ${productOf(it).label.toLowerCase()} en rayon`);
+      this.changed();
+    } else if (task.kind === 'clean') {
+      if (!ok) return;
+      this.say('🧹 Papier ramassé');
+      this.mission('clean');
+    } else if (task.kind === 'serve') {
+      if (ok) {
+        // Le paiement se termine à l'instant : le client laisse un pourboire
+        this.tipNext = true;
+        this.mission('serve');
+      } else this.say('🪙 Personne à encaisser pour l’instant : tu attends à la caisse (touche le comptoir quand un client paie)');
+    }
   }
 
   // ---------- Missions du jour ----------
@@ -518,20 +544,19 @@ export class TycoonPanel {
     this.rayonRefs.txt.textContent = `${fmt(it.stock ?? 0)} / ${fmt(rayonCap(this.eco, it))} articles${(it.stock ?? 0) >= 1 ? ` · ${fmtDuration(stockSeconds(this.eco, it))} de ventes` : ' · rayon vide !'}`;
     const cost = fillCost(this.eco, this.owned, it);
     const full = f >= 0.999;
-    this.rayonRefs.btn.textContent = full ? 'Rayon plein ✓' : `📦 Ouvrir un carton · 🪙 ${fmt(cost)}`;
-    this.rayonRefs.btn.disabled = full || this.eco.coins < 1;
+    const pending = this.fillPending(it.id);
+    this.rayonRefs.btn.textContent = full ? 'Rayon plein ✓' : pending ? '📦 Carton en route…' : `📦 Ouvrir un carton · 🪙 ${fmt(cost)}`;
+    this.rayonRefs.btn.disabled = full || pending || this.eco.coins < 1;
   }
 
-  /** Un carton pour ce rayon : on le voit s'ouvrir et les articles se ranger. */
+  /** Un carton pour ce rayon : ton personnage va le chercher, l'apporte et range les articles. */
   private fillOne(id: string) {
     const it = rayons(this.eco).find((r) => r.id === id);
     if (!it) return;
-    const n = fillRayon(this.eco, this.owned, it);
-    if (n < 1) return this.say('✋ Pas assez de pièces pour ce carton');
-    this.scene?.unbox(id, fillOf(this.eco, it));
-    this.mission('carton');
-    this.say(`📦 Carton ouvert : ${fmt(n)} ${productOf(it).label.toLowerCase()} en rayon`);
-    this.changed();
+    if (this.eco.coins < fillCost(this.eco, this.owned, it) * 0.05) return this.say('✋ Pas assez de pièces pour ce carton');
+    if (!this.scene?.sim.playerDo({ kind: 'fill', fixtureId: id })) return this.say('📦 Ce carton est déjà en route');
+    this.say(`📦 Tu vas chercher un carton pour le rayon ${rayons(this.eco).indexOf(it) + 1}`);
+    this.renderRayonStock();
   }
 
   private changed() {

@@ -209,3 +209,51 @@ describe('employés et événements dans la boutique', () => {
     expect(sim.cleanAt(l)).toBe(false);
   });
 });
+
+describe('personnage du joueur', () => {
+  const run = (sim: ShopSim, secs: number) => {
+    const done: { kind: string; ok: boolean }[] = [];
+    for (let t = 0; t < secs; t += 0.1) {
+      sim.step(0.1);
+      for (const e of sim.events) if (e.t === 'done') done.push({ kind: e.task.kind, ok: e.ok });
+      sim.events.length = 0;
+    }
+    return done;
+  };
+  const quiet = () => new ShopSim(defaultMap(), mulberry32(5), { popularity: () => 0.01, price: () => 1, buyMult: () => 1, takeStock: () => true });
+
+  it('va ramasser un papier, puis remplir un rayon, l’un après l’autre', () => {
+    const sim = quiet();
+    const cell = { x: 2, z: 9 };
+    sim.litter.push(cell);
+    const shelf = sim.map.fixtures.find((f) => f.kind === 'shelf')!;
+    expect(sim.playerDo({ kind: 'clean', cell })).not.toBeNull();
+    expect(sim.playerDo({ kind: 'fill', fixtureId: shelf.id })).not.toBeNull();
+    expect(sim.playerDo({ kind: 'fill', fixtureId: shelf.id })).toBeNull(); // déjà prévu
+    expect(sim.playerTasks).toBe(2);
+    const done = run(sim, 30);
+    expect(done).toEqual([
+      { kind: 'clean', ok: true },
+      { kind: 'fill', ok: true },
+    ]);
+    expect(sim.litter).toHaveLength(0);
+    expect(sim.playerTasks).toBe(0);
+  });
+
+  it('retourne à la caisse et y reste ; encaisse quand quelqu’un paie', () => {
+    const sim = quiet();
+    let spot = { x: 0, z: 0 };
+    for (let z = sim.map.d - 1; z >= 0 && !spot.x; z--) for (let x = 1; x < sim.map.w; x++) if (sim.grid.isFree(x, z)) spot = { x, z };
+    expect(sim.playerDo({ kind: 'walk', cell: spot })).not.toBeNull();
+    run(sim, 15);
+    expect([Math.floor(sim.player.x), Math.floor(sim.player.z)]).toEqual([spot.x, spot.z]);
+    expect(sim.player.atTill).toBe(false);
+    sim.playerDo({ kind: 'serve' });
+    const done = run(sim, 15);
+    expect(done).toEqual([{ kind: 'serve', ok: false }]); // personne ne payait
+    expect(sim.player.atTill).toBe(true);
+    const counter = sim.map.fixtures.find((f) => f.kind === 'counter')!.cells[0];
+    expect(Math.floor(sim.player.x)).toBe(counter.x);
+    expect(Math.floor(sim.player.z)).toBe(counter.z - 1);
+  });
+});

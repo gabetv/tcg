@@ -52,6 +52,30 @@ export interface Worker extends Walker {
   busy: boolean;
 }
 
+/** Ce que le joueur demande à son personnage. */
+export type TaskKind = 'clean' | 'fill' | 'serve' | 'walk';
+export interface Task {
+  id: number;
+  kind: TaskKind;
+  /** Case visée (papier, endroit où aller) */
+  cell?: Cell;
+  /** Meuble visé (rayon à remplir) */
+  fixtureId?: string;
+}
+
+/** Le personnage du joueur : il fait les actions à la main, l'une après l'autre. */
+export interface Player extends Walker {
+  tasks: Task[];
+  current: Task | null;
+  /** En train d'agir sur place (s restantes) */
+  timer: number;
+  busy: boolean;
+  /** Porte un carton (en route vers un rayon) */
+  carrying: boolean;
+  /** Derrière le comptoir, à la caisse */
+  atTill: boolean;
+}
+
 export interface Customer {
   id: number;
   x: number;
@@ -110,7 +134,8 @@ export type SimEvent =
   | { t: 'gone'; id: number; sat: number; bought: boolean }
   | { t: 'litter'; x: number; z: number }
   | { t: 'cleaned'; x: number; z: number }
-  | { t: 'vip'; id: number };
+  | { t: 'vip'; id: number }
+  | { t: 'done'; task: Task; ok: boolean };
 
 export const SIM = {
   speed: 1.4, // cases par seconde
@@ -151,6 +176,9 @@ export class ShopSim {
   /** Papiers par terre */
   readonly litter: Cell[] = [];
   readonly workers: Worker[] = [];
+  /** Le personnage du joueur (derrière la caisse au départ) */
+  readonly player: Player;
+  private nextTask = 1;
 
   constructor(
     public map: ShopMap,
@@ -159,6 +187,35 @@ export class ShopSim {
   ) {
     this.grid = ShopSim.gridOf(map);
     this.outside = { x: -1.4, z: map.door.z + 0.5 };
+    const till = this.tillCell();
+    this.player = { x: till.x + 0.5, z: till.z + 0.5, heading: 0, moving: false, path: [], pathI: 0, speed: SIM.speed * 1.5, tasks: [], current: null, timer: 0, busy: false, carrying: false, atTill: true };
+  }
+
+  /** La caisse, côté vendeur (derrière le comptoir). */
+  private tillCell(): Cell {
+    const c = this.map.fixtures.find((f) => f.kind === 'counter')?.cells[0] ?? this.map.door;
+    return { x: c.x, z: c.z - 1 };
+  }
+
+  /** Donne une tâche au personnage (après les autres). Renvoie la tâche, ou null si elle est déjà prévue. */
+  playerDo(t: Omit<Task, 'id'>): Task | null {
+    const pl = this.player;
+    const same = (o: Task | null) => !!o && o.kind === t.kind && o.fixtureId === t.fixtureId && o.cell?.x === t.cell?.x && o.cell?.z === t.cell?.z;
+    if (t.kind !== 'walk' && (same(pl.current) || pl.tasks.some(same))) return null;
+    // Aller quelque part remplace les déplacements prévus (pas les actions)
+    if (t.kind === 'walk') {
+      pl.tasks = pl.tasks.filter((o) => o.kind !== 'walk');
+      if (pl.current?.kind === 'walk') pl.current = null;
+    }
+    if (pl.tasks.length >= 8) return null;
+    const task = { ...t, id: this.nextTask++ };
+    pl.tasks.push(task);
+    return task;
+  }
+
+  /** Tâches prévues (en cours comprise). */
+  get playerTasks() {
+    return (this.player.current ? 1 : 0) + this.player.tasks.length;
   }
 
   private static gridOf(map: ShopMap) {
@@ -186,6 +243,18 @@ export class ShopSim {
       w.pathI = 0;
       w.goal = null;
       w.busy = false;
+    }
+    const pl = this.player;
+    if (!pl.atTill && !this.grid.isFree(Math.floor(pl.x), Math.floor(pl.z))) {
+      const n = this.grid.freeNeighbours(this.cellOf(pl))[0] ?? this.map.door;
+      pl.x = n.x + 0.5;
+      pl.z = n.z + 0.5;
+    }
+    if (pl.current && !pl.busy) {
+      pl.tasks.unshift(pl.current);
+      pl.current = null;
+      pl.path = [];
+      pl.pathI = 0;
     }
     for (const c of this.customers) {
       // Un meuble posé sous ses pieds : il fait un pas de côté
@@ -266,6 +335,7 @@ export class ShopSim {
     }
     if (this.hooks.vipDue?.() && !this.customers.some((c) => c.vip)) this.spawn(true);
     this.stepWorkers(dt);
+    this.stepPlayer(dt);
     for (let i = this.customers.length - 1; i >= 0; i--) {
       const c = this.customers[i];
       c.age += dt;
@@ -441,6 +511,85 @@ export class ShopSim {
         w.timer = 3 + this.rng() * 3;
         this.goTo(w, this.randomFree());
       }
+    }
+  }
+
+  // ---------- Le personnage du joueur ----------
+  /** Où aller pour cette tâche (et la dernière case, si elle est hors de la grille : derrière le comptoir). */
+  private targetOf(t: Task): { to: Cell; last?: Cell; face?: Cell } | null {
+    if (t.kind === 'clean' || t.kind === 'walk') {
+      if (!t.cell || !this.grid.inside(t.cell.x, t.cell.z) || !this.grid.isFree(t.cell.x, t.cell.z)) return null;
+      return { to: t.cell };
+    }
+    if (t.kind === 'fill') {
+      const f = this.map.fixtures.find((x) => x.id === t.fixtureId);
+      if (!f) return null;
+      const here = this.cellOf(this.player);
+      const spot = this.spotsOf(f).sort((a, b) => Math.hypot(a.x - here.x, a.z - here.z) - Math.hypot(b.x - here.x, b.z - here.z))[0];
+      return spot ? { to: spot, face: f.cells[0] } : null;
+    }
+    // Caisse : on va à côté du comptoir, puis on passe derrière
+    const till = this.tillCell();
+    const side = [
+      { x: till.x - 1, z: till.z },
+      { x: till.x - 1, z: till.z + 1 },
+      { x: till.x + 2, z: till.z },
+    ].find((c) => this.grid.inside(c.x, c.z) && this.grid.isFree(c.x, c.z));
+    return { to: side ?? till, last: till };
+  }
+
+  private stepPlayer(dt: number) {
+    const pl = this.player;
+    const arrived = this.walk(pl, dt);
+    if (pl.busy) {
+      pl.timer -= dt;
+      if (pl.timer > 0) return;
+      pl.busy = false;
+      const t = pl.current!;
+      pl.current = null;
+      pl.carrying = false;
+      let ok = true;
+      if (t.kind === 'clean') ok = !!t.cell && this.cleanAt(t.cell);
+      else if (t.kind === 'serve') ok = this.serveNow();
+      this.events.push({ t: 'done', task: t, ok });
+      return;
+    }
+    if (pl.current && arrived) {
+      // Sur place : on agit (ramasser, ranger le carton, encaisser)
+      const t = pl.current;
+      if (t.kind === 'walk') {
+        pl.current = null;
+        this.events.push({ t: 'done', task: t, ok: true });
+        return;
+      }
+      const f = t.kind === 'fill' ? this.map.fixtures.find((x) => x.id === t.fixtureId) : undefined;
+      if (f) pl.heading = Math.atan2(f.cells[0].x + 0.5 - pl.x, f.cells[0].z + 0.5 - pl.z);
+      if (t.kind === 'serve') pl.heading = 0;
+      pl.busy = true;
+      pl.timer = t.kind === 'fill' ? 1.1 : t.kind === 'clean' ? 0.6 : 0.35;
+      return;
+    }
+    if (!pl.current && pl.tasks.length) {
+      const t = pl.tasks.shift()!;
+      const target = this.targetOf(t);
+      if (!target) {
+        this.events.push({ t: 'done', task: t, ok: false });
+        return;
+      }
+      pl.current = t;
+      pl.carrying = t.kind === 'fill';
+      const till = this.tillCell();
+      // Quitter la caisse : d'abord un pas de côté (la case derrière le comptoir n'est pas sur la grille)
+      const start = pl.atTill ? this.targetOf({ id: 0, kind: 'serve' })!.to : this.cellOf(pl);
+      pl.atTill = t.kind === 'serve';
+      if (t.kind === 'serve' && Math.floor(pl.x) === till.x && Math.floor(pl.z) === till.z) {
+        pl.path = [];
+        pl.pathI = 0;
+        return;
+      }
+      const path = this.grid.path(start, target.to) ?? [target.to];
+      pl.path = [...(start.x !== Math.floor(pl.x) || start.z !== Math.floor(pl.z) ? [start] : []), ...path, ...(target.last ? [target.last] : [])].map(center);
+      pl.pathI = 0;
     }
   }
 

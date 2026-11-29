@@ -326,6 +326,15 @@ Planches : `refs/planches/v3-phase5-tour1.jpg` → `-tour3.jpg`. Critiques V3 ut
 - Bouton 🎯 dans la barre, pastille dorée + nombre quand une récompense attend, annonce prioritaire « Mission accomplie »
 - 5 tests (tirage stable par jour, pas de mission impossible, accomplie/récupérée une fois, palier de réputation, sauvegarde) ; 94 tests en tout
 
+### Ton personnage dans la boutique ✅ (sans critique)
+- Un personnage à toi (tenue prune, casquette dorée, étoile, anneau prune au sol, étiquette « ⭐ Toi ») fait **toutes les actions à la main**, l'une après l'autre (file de 8 tâches, dans `ShopSim.player`) :
+  - toucher un **papier** → il y va et le ramasse (accroupi)
+  - **📦 Ouvrir un carton** (fiche rayon) ou **Tout remplir** (une tournée) → il porte le carton dans ses bras jusqu'au rayon, le range ; on paie à l'arrivée ; le bouton dit « Carton en route… »
+  - toucher le **comptoir** → il passe derrière la caisse et encaisse le client qui paie (+15 % de pourboire) ; il y reste, les touchers suivants sont immédiats
+  - toucher le **sol** → il y va
+- L'étiquette montre la tâche en cours et ce qui attend (🧹 📦 🪙 👣 +N) ; les missions comptent ses actions
+- 2 tests (enchaînement papier puis carton, retour à la caisse) ; 96 tests en tout
+
 ## Suite
 - **Rendu** : clients et meubles héros modélisés à part (Blender → GLB), grain du bois et veinage plus marqués
 - Performances sur un vrai téléphone (nombre de meubles et de clients au maximum)
